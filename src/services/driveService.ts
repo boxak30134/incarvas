@@ -4,6 +4,7 @@ import {
   loadSecret,
   saveSecret,
 } from './cryptoStorage';
+import { parsePptxArrayBuffer } from './pptxImportService';
 
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const DEFAULT_FOLDER_NAME = 'InCarvas_Presentations';
@@ -33,6 +34,7 @@ export class SyncFolderMissingError extends Error {
 export interface DriveFileSummary {
   id: string;
   name: string;
+  mimeType?: string;
   modifiedTime: string;
   parents?: string[];
 }
@@ -45,12 +47,33 @@ interface GoogleAccountsOAuth2 {
   }) => { requestAccessToken: (opts?: { prompt?: string }) => void };
 }
 
+interface GooglePickerApi {
+  Action: { PICKED: string; CANCEL: string };
+  ViewId: { DOCS: string };
+  DocsView: new (viewId?: string) => {
+    setMimeTypes: (mimes: string) => unknown;
+    setIncludeFolders: (include: boolean) => unknown;
+  };
+  PickerBuilder: new () => {
+    setAppId: (appId: string) => ReturnType<GooglePickerApi['PickerBuilder']['prototype']['setAppId']> extends infer R ? R : never;
+    setOAuthToken: (token: string) => unknown;
+    addView: (view: unknown) => unknown;
+    setTitle: (title: string) => unknown;
+    setCallback: (cb: (data: { action: string; docs?: Array<{ id: string; name: string; mimeType: string }> }) => void) => unknown;
+    build: () => { setVisible: (visible: boolean) => void };
+  };
+}
+
 declare global {
   interface Window {
     google?: {
       accounts?: {
         oauth2?: GoogleAccountsOAuth2;
       };
+      picker?: GooglePickerApi;
+    };
+    gapi?: {
+      load: (api: string, cb: { callback: () => void; onerror?: () => void }) => void;
     };
   }
 }
@@ -350,6 +373,177 @@ export async function loadDeckFromGoogleDrive(
   if (!res.ok) {
     throw new Error(`Google Drive 파일 불러오기 실패 (${res.status})`);
   }
+  const parsed = (await res.json()) as DeckDocument;
+  if (!parsed || !Array.isArray(parsed.slides) || parsed.slides.length === 0) {
+    throw new Error('올바른 InCarvas 프레젠테이션 JSON 파일이 아닙니다.');
+  }
+  return parsed;
+}
+
+const PPTX_MIME =
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+const GSLIDES_MIME = 'application/vnd.google-apps.presentation';
+
+function loadGapiPicker(): Promise<void> {
+  if (window.google?.picker) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const loadPickerModule = () => {
+      if (!window.gapi) {
+        reject(new Error('Google Picker API 로더를 초기화할 수 없습니다.'));
+        return;
+      }
+      window.gapi.load('picker', {
+        callback: () => resolve(),
+        onerror: () =>
+          reject(new Error('Google Picker 모듈을 불러오지 못했습니다.')),
+      });
+    };
+
+    if (window.gapi) {
+      loadPickerModule();
+      return;
+    }
+
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[data-gapi-client="true"]',
+    );
+    if (existing) {
+      existing.addEventListener('load', loadPickerModule, { once: true });
+      existing.addEventListener(
+        'error',
+        () => reject(new Error('Google API 스크립트 로드에 실패했습니다.')),
+        { once: true },
+      );
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://apis.google.com/js/api.js';
+    script.async = true;
+    script.defer = true;
+    script.dataset.gapiClient = 'true';
+    script.onload = loadPickerModule;
+    script.onerror = () =>
+      reject(new Error('오프라인 상태이거나 Google API 스크립트를 불러오지 못했습니다.'));
+    document.head.appendChild(script);
+  });
+}
+
+export async function listDriveImportableFiles(
+  token: string,
+): Promise<DriveFileSummary[]> {
+  const folderId = await ensureTargetFolder(token, true);
+  const q = encodeURIComponent(
+    `'${folderId}' in parents and trashed = false and (mimeType = 'application/json' or mimeType = '${PPTX_MIME}' or mimeType = '${GSLIDES_MIME}')`,
+  );
+  const res = await driveFetch(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&fields=files(id,name,mimeType,modifiedTime,parents)`,
+    token,
+  );
+  if (!res.ok) {
+    throw new Error(`Google Drive 목록 조회 실패 (${res.status})`);
+  }
+  const data = (await res.json()) as { files?: DriveFileSummary[] };
+  return (data.files ?? []).filter((f) => f.parents?.includes(folderId));
+}
+
+export async function pickDrivePresentationWithPicker(
+  token: string,
+): Promise<{ id: string; name: string; mimeType: string } | null> {
+  await loadGapiPicker();
+  const pickerApi = window.google?.picker;
+  if (!pickerApi) {
+    throw new Error('Google Picker를 사용할 수 없습니다.');
+  }
+
+  const appId = getGoogleClientId().split('-')[0];
+  const view = new pickerApi.DocsView(pickerApi.ViewId.DOCS);
+  view.setIncludeFolders(true);
+  view.setMimeTypes(`${PPTX_MIME},${GSLIDES_MIME},application/json`);
+
+  return new Promise((resolve, reject) => {
+    try {
+      const builder = new pickerApi.PickerBuilder() as unknown as {
+        setAppId: (id: string) => typeof builder;
+        setOAuthToken: (t: string) => typeof builder;
+        addView: (v: unknown) => typeof builder;
+        setTitle: (title: string) => typeof builder;
+        setCallback: (
+          cb: (data: {
+            action: string;
+            docs?: Array<{ id: string; name: string; mimeType: string }>;
+          }) => void,
+        ) => typeof builder;
+        build: () => { setVisible: (visible: boolean) => void };
+      };
+
+      const picker = builder
+        .setAppId(appId)
+        .setOAuthToken(token)
+        .addView(view)
+        .setTitle('불러올 PPTX / 프레젠테이션 파일 선택')
+        .setCallback((data) => {
+          if (data.action === pickerApi.Action.PICKED && data.docs?.[0]) {
+            const doc = data.docs[0];
+            resolve({
+              id: doc.id,
+              name: doc.name,
+              mimeType: doc.mimeType,
+            });
+          } else if (data.action === pickerApi.Action.CANCEL) {
+            resolve(null);
+          }
+        })
+        .build();
+
+      picker.setVisible(true);
+    } catch (err) {
+      reject(
+        err instanceof Error
+          ? err
+          : new Error(
+              'Google Picker 실행 실패 (GCP에서 Google Picker API 활성화 여부를 확인해 주세요).',
+            ),
+      );
+    }
+  });
+}
+
+export async function downloadDrivePresentationDeck(
+  token: string,
+  file: { id: string; name: string; mimeType?: string },
+): Promise<DeckDocument> {
+  const isGoogleSlides = file.mimeType === GSLIDES_MIME;
+  const isPptx =
+    file.mimeType === PPTX_MIME || file.name.toLowerCase().endsWith('.pptx');
+
+  if (isGoogleSlides) {
+    const res = await driveFetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}/export?mimeType=${encodeURIComponent(PPTX_MIME)}`,
+      token,
+    );
+    if (!res.ok) {
+      throw new Error(`Google 프레젠테이션 내보내기 실패 (${res.status})`);
+    }
+    const buf = await res.arrayBuffer();
+    return parsePptxArrayBuffer(buf, `${file.name}.pptx`);
+  }
+
+  const res = await driveFetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}?alt=media`,
+    token,
+  );
+  if (!res.ok) {
+    throw new Error(`Google Drive 파일 다운로드 실패 (${res.status})`);
+  }
+
+  if (isPptx) {
+    const buf = await res.arrayBuffer();
+    return parsePptxArrayBuffer(buf, file.name);
+  }
+
   const parsed = (await res.json()) as DeckDocument;
   if (!parsed || !Array.isArray(parsed.slides) || parsed.slides.length === 0) {
     throw new Error('올바른 InCarvas 프레젠테이션 JSON 파일이 아닙니다.');
