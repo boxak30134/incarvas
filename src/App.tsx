@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AiPromptPanel } from './components/AiPromptPanel';
+import { ImportProjectModal } from './components/ImportProjectModal';
 import { SettingsModal } from './components/SettingsModal';
 import { SlideCanvas } from './components/SlideCanvas';
 import { SlideList } from './components/SlideList';
@@ -14,6 +15,7 @@ export const App: React.FC = () => {
   const [showAiPanel, setShowAiPanel] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'ai' | 'drive'>('ai');
+  const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
     void hydrate();
@@ -57,6 +59,7 @@ export const App: React.FC = () => {
         showAiPanel={showAiPanel}
         onToggleAiPanel={() => setShowAiPanel((prev) => !prev)}
         onOpenSettings={openSettings}
+        onOpenImport={() => setImportOpen(true)}
       />
 
       <main className="flex min-h-0 flex-1 overflow-hidden">
@@ -69,6 +72,10 @@ export const App: React.FC = () => {
         isOpen={settingsOpen}
         initialTab={settingsTab}
         onClose={() => setSettingsOpen(false)}
+      />
+      <ImportProjectModal
+        isOpen={importOpen}
+        onClose={() => setImportOpen(false)}
       />
     </div>
   );

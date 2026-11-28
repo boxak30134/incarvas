@@ -111,6 +111,7 @@ interface DeckState {
 
   hydrate: () => Promise<void>;
   setDeckTitle: (title: string) => void;
+  createNewProject: () => void;
   replaceDeck: (newDeck: DeckDocument) => void;
   setActiveSlide: (slideId: string) => void;
   addSlide: () => void;
@@ -221,6 +222,17 @@ export const useDeckStore = create<DeckState>()(
           };
           scheduleDeckPersist(nextDeck);
           return { deck: nextDeck };
+        }),
+
+      createNewProject: () =>
+        set((state) => {
+          const fresh = createInitialDeck();
+          return {
+            ...pushHistory(state, fresh),
+            activeSlideId: fresh.slides[0].id,
+            selectedElementId: null,
+            selectedElementIds: [],
+          };
         }),
 
       replaceDeck: (newDeck) =>

@@ -5,7 +5,9 @@ import {
   Cloud,
   Download,
   Eraser,
+  FilePlus2,
   FileText,
+  FolderOpen,
   Highlighter,
   Image as ImageIcon,
   MousePointer2,
@@ -29,12 +31,14 @@ interface TopToolbarProps {
   showAiPanel: boolean;
   onToggleAiPanel: () => void;
   onOpenSettings: (tab?: 'ai' | 'drive') => void;
+  onOpenImport: () => void;
 }
 
 export const TopToolbar: React.FC<TopToolbarProps> = ({
   showAiPanel,
   onToggleAiPanel,
   onOpenSettings,
+  onOpenImport,
 }) => {
   const deck = useDeckStore((s) => s.deck);
   const activeTool = useDeckStore((s) => s.activeTool);
@@ -43,6 +47,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   const futureCount = useDeckStore((s) => s.future.length);
 
   const setDeckTitle = useDeckStore((s) => s.setDeckTitle);
+  const createNewProject = useDeckStore((s) => s.createNewProject);
   const setActiveTool = useDeckStore((s) => s.setActiveTool);
   const setPenColor = useDeckStore((s) => s.setPenColor);
   const addTextElement = useDeckStore((s) => s.addTextElement);
@@ -56,6 +61,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [exporting, setExporting] = useState<'pptx' | 'pdf' | null>(null);
   const [exportPct, setExportPct] = useState(0);
+  const [confirmNewOpen, setConfirmNewOpen] = useState(false);
 
   const handleImageFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -158,6 +164,51 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           }}
           className="w-40 rounded-lg border border-transparent px-2 py-1 text-sm font-bold text-slate-800 outline-none hover:border-slate-200 focus:border-blue-500 focus:bg-slate-50 sm:w-52"
         />
+
+        <div className="flex items-center gap-1 border-l border-slate-200 pl-2">
+          {confirmNewOpen ? (
+            <div className="flex items-center gap-1 rounded-lg bg-amber-50 px-2 py-1 text-[11px] ring-1 ring-amber-200">
+              <span className="font-semibold text-amber-900">새로 시작?</span>
+              <button
+                type="button"
+                onClick={() => {
+                  createNewProject();
+                  setConfirmNewOpen(false);
+                }}
+                className="rounded bg-blue-600 px-2 py-0.5 font-semibold text-white hover:bg-blue-700"
+              >
+                확인
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmNewOpen(false)}
+                className="rounded bg-white px-2 py-0.5 font-medium text-slate-600 ring-1 ring-slate-200"
+              >
+                취소
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmNewOpen(true)}
+              title="새 프로젝트 만들기"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <FilePlus2 className="h-3.5 w-3.5 text-blue-600" />
+              <span className="hidden sm:inline">새 프로젝트</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onOpenImport}
+            title="로컬/Google Drive에서 프로젝트(PPTX) 불러오기"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <FolderOpen className="h-3.5 w-3.5 text-emerald-600" />
+            <span className="hidden sm:inline">불러오기</span>
+          </button>
+        </div>
 
         <div className="flex items-center gap-0.5 border-l border-slate-200 pl-2">
           <button
