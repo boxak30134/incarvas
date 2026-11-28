@@ -213,8 +213,10 @@ async function drawElementToCanvas(
 
     if (el.text?.trim()) {
       const fontSize = el.fontSize ?? 16;
+      const weight = el.bold === false ? '400' : '600';
+      const style = el.italic ? 'italic' : 'normal';
       ctx.fillStyle = el.textColor ?? '#0f172a';
-      ctx.font = `600 ${fontSize}px Pretendard, "Noto Sans KR", sans-serif`;
+      ctx.font = `${style} ${weight} ${fontSize}px ${el.fontFamily || 'Pretendard, "Noto Sans KR", sans-serif'}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const lines = wrapTextLines(ctx, el.text, Math.max(24, el.w - 16));
@@ -222,7 +224,18 @@ async function drawElementToCanvas(
       const totalH = lines.length * lineHeight;
       const startY = el.y + el.h / 2 - totalH / 2 + lineHeight / 2;
       lines.forEach((line, i) => {
-        ctx.fillText(line, el.x + el.w / 2, startY + i * lineHeight);
+        const cy = startY + i * lineHeight;
+        ctx.fillText(line, el.x + el.w / 2, cy);
+        if (el.underline && line.trim()) {
+          const w = ctx.measureText(line).width;
+          const uy = cy + fontSize * 0.45;
+          ctx.beginPath();
+          ctx.strokeStyle = el.textColor ?? '#0f172a';
+          ctx.lineWidth = Math.max(1, fontSize / 14);
+          ctx.moveTo(el.x + el.w / 2 - w / 2, uy);
+          ctx.lineTo(el.x + el.w / 2 + w / 2, uy);
+          ctx.stroke();
+        }
       });
     }
   } else if (el.type === 'text') {
@@ -259,6 +272,22 @@ async function drawElementToCanvas(
       const ly = el.y + pad + i * lineHeight;
       if (ly + lineHeight <= el.y + el.h + 4) {
         ctx.fillText(line, anchorX, ly);
+        if (el.underline && line.trim()) {
+          const w = ctx.measureText(line).width;
+          const lineLeft =
+            el.align === 'center'
+              ? anchorX - w / 2
+              : el.align === 'right'
+                ? anchorX - w
+                : anchorX;
+          const uy = ly + el.fontSize * 1.02;
+          ctx.beginPath();
+          ctx.strokeStyle = el.color;
+          ctx.lineWidth = Math.max(1, el.fontSize / 14);
+          ctx.moveTo(lineLeft, uy);
+          ctx.lineTo(lineLeft + w, uy);
+          ctx.stroke();
+        }
       }
     });
   } else if (el.type === 'image') {

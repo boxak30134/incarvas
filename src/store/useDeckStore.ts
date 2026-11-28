@@ -11,7 +11,9 @@ import type {
   Slide,
   SlideBackground,
   SlideElement,
+  TextAlign,
 } from '../types/slide';
+import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types/slide';
 import {
   loadDeckFromIndexedDb,
   saveDeckToIndexedDb,
@@ -97,6 +99,7 @@ interface DeckState {
   activeSlideId: string;
   selectedElementId: string | null;
   selectedElementIds: string[];
+  clipboardElements: SlideElement[];
   activeTool: EditorTool;
   penColor: string;
   penWidth: number;
@@ -125,6 +128,18 @@ interface DeckState {
   setSelectedElementIds: (ids: string[]) => void;
   toggleSelectedElementId: (id: string) => void;
   deleteSelectedElements: () => void;
+  copySelectedElements: () => void;
+  pasteClipboardElements: () => void;
+  duplicateSelectedElements: () => void;
+  updateSelectedTextStyle: (style: {
+    fontFamily?: string;
+    fontSize?: number;
+    color?: string;
+    bold?: boolean;
+    italic?: boolean;
+    underline?: boolean;
+    align?: TextAlign;
+  }) => void;
 
   addTextElement: (x?: number, y?: number) => void;
   addShapeElement: (shapeKind: ShapeKind, x?: number, y?: number) => void;
@@ -165,6 +180,29 @@ interface DeckState {
 
 const initialDeck = createInitialDeck();
 
+function cloneElementsWithOffset(
+  source: SlideElement[],
+  existingElements: SlideElement[],
+  offset = 20,
+): SlideElement[] {
+  const maxZ = existingElements.reduce((m, e) => Math.max(m, e.zIndex), 0);
+  return source
+    .slice()
+    .sort((a, b) => a.zIndex - b.zIndex)
+    .map((el, idx) => {
+      const cloned = structuredClone(el);
+      const nx = Math.max(0, Math.min(SLIDE_WIDTH - cloned.w, cloned.x + offset));
+      const ny = Math.max(0, Math.min(SLIDE_HEIGHT - cloned.h, cloned.y + offset));
+      return {
+        ...cloned,
+        id: makeId(cloned.type.slice(0, 3)),
+        x: Math.round(nx),
+        y: Math.round(ny),
+        zIndex: maxZ + idx + 1,
+      };
+    });
+}
+
 function pushHistory(
   state: DeckState,
   nextDeck: DeckDocument,
@@ -186,6 +224,7 @@ export const useDeckStore = create<DeckState>()(
       activeSlideId: initialDeck.slides[0].id,
       selectedElementId: null,
       selectedElementIds: [],
+      clipboardElements: [],
       activeTool: 'select',
       penColor: '#ef4444',
       penWidth: 3,
@@ -352,6 +391,123 @@ export const useDeckStore = create<DeckState>()(
             selectedElementId: null,
             selectedElementIds: [],
           };
+        }),
+
+      copySelectedElements: () =>
+        set((state) => {
+          if (state.selectedElementIds.length === 0) return state;
+          const active = state.deck.slides.find(
+            (s) => s.id === state.activeSlideId,
+          );
+          if (!active) return state;
+          const idSet = new Set(state.selectedElementIds);
+          const copied = active.elements
+            .filter((el) => idSet.has(el.id))
+            .sort((a, b) => a.zIndex - b.zIndex)
+            .map((el) => structuredClone(el));
+          return { clipboardElements: copied };
+        }),
+
+      pasteClipboardElements: () =>
+        set((state) => {
+          if (state.clipboardElements.length === 0) return state;
+          let pastedIds: string[] = [];
+          const slides = state.deck.slides.map((s) => {
+            if (s.id !== state.activeSlideId) return s;
+            const clones = cloneElementsWithOffset(
+              state.clipboardElements,
+              s.elements,
+              20,
+            );
+            pastedIds = clones.map((c) => c.id);
+            return { ...s, elements: [...s.elements, ...clones] };
+          });
+          return {
+            ...pushHistory(state, { ...state.deck, slides }),
+            selectedElementIds: pastedIds,
+            selectedElementId: pastedIds[0] ?? null,
+            activeTool: 'select',
+          };
+        }),
+
+      duplicateSelectedElements: () =>
+        set((state) => {
+          if (state.selectedElementIds.length === 0) return state;
+          const idSet = new Set(state.selectedElementIds);
+          let dupIds: string[] = [];
+          const slides = state.deck.slides.map((s) => {
+            if (s.id !== state.activeSlideId) return s;
+            const targets = s.elements.filter((el) => idSet.has(el.id));
+            if (targets.length === 0) return s;
+            const clones = cloneElementsWithOffset(targets, s.elements, 20);
+            dupIds = clones.map((c) => c.id);
+            return { ...s, elements: [...s.elements, ...clones] };
+          });
+          if (dupIds.length === 0) return state;
+          return {
+            ...pushHistory(state, { ...state.deck, slides }),
+            selectedElementIds: dupIds,
+            selectedElementId: dupIds[0] ?? null,
+            activeTool: 'select',
+          };
+        }),
+
+      updateSelectedTextStyle: (style) =>
+        set((state) => {
+          if (state.selectedElementIds.length === 0) return state;
+          const idSet = new Set(state.selectedElementIds);
+          const slides = state.deck.slides.map((s) => {
+            if (s.id !== state.activeSlideId) return s;
+            return {
+              ...s,
+              elements: s.elements.map((el) => {
+                if (!idSet.has(el.id)) return el;
+                if (el.type === 'text') {
+                  return {
+                    ...el,
+                    ...(style.fontFamily !== undefined
+                      ? { fontFamily: style.fontFamily }
+                      : {}),
+                    ...(style.fontSize !== undefined
+                      ? { fontSize: style.fontSize }
+                      : {}),
+                    ...(style.color !== undefined ? { color: style.color } : {}),
+                    ...(style.bold !== undefined ? { bold: style.bold } : {}),
+                    ...(style.italic !== undefined
+                      ? { italic: style.italic }
+                      : {}),
+                    ...(style.underline !== undefined
+                      ? { underline: style.underline }
+                      : {}),
+                    ...(style.align !== undefined ? { align: style.align } : {}),
+                  };
+                }
+                if (el.type === 'shape') {
+                  return {
+                    ...el,
+                    ...(style.fontFamily !== undefined
+                      ? { fontFamily: style.fontFamily }
+                      : {}),
+                    ...(style.fontSize !== undefined
+                      ? { fontSize: style.fontSize }
+                      : {}),
+                    ...(style.color !== undefined
+                      ? { textColor: style.color }
+                      : {}),
+                    ...(style.bold !== undefined ? { bold: style.bold } : {}),
+                    ...(style.italic !== undefined
+                      ? { italic: style.italic }
+                      : {}),
+                    ...(style.underline !== undefined
+                      ? { underline: style.underline }
+                      : {}),
+                  };
+                }
+                return el;
+              }),
+            };
+          });
+          return pushHistory(state, { ...state.deck, slides });
         }),
 
       addTextElement: (x = 120, y = 180) =>

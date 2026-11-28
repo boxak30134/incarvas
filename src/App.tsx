@@ -11,6 +11,11 @@ export const App: React.FC = () => {
   const hydrate = useDeckStore((s) => s.hydrate);
   const undo = useDeckStore((s) => s.undo);
   const redo = useDeckStore((s) => s.redo);
+  const copySelectedElements = useDeckStore((s) => s.copySelectedElements);
+  const pasteClipboardElements = useDeckStore((s) => s.pasteClipboardElements);
+  const duplicateSelectedElements = useDeckStore(
+    (s) => s.duplicateSelectedElements,
+  );
 
   const [showAiPanel, setShowAiPanel] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -42,11 +47,32 @@ export const App: React.FC = () => {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         redo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+        if (useDeckStore.getState().selectedElementIds.length > 0) {
+          e.preventDefault();
+          copySelectedElements();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+        if (useDeckStore.getState().clipboardElements.length > 0) {
+          e.preventDefault();
+          pasteClipboardElements();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        if (useDeckStore.getState().selectedElementIds.length > 0) {
+          e.preventDefault();
+          duplicateSelectedElements();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [undo, redo]);
+  }, [
+    undo,
+    redo,
+    copySelectedElements,
+    pasteClipboardElements,
+    duplicateSelectedElements,
+  ]);
 
   const openSettings = (tab: 'ai' | 'drive' = 'ai') => {
     setSettingsTab(tab);

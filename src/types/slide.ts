@@ -29,6 +29,7 @@ export interface TextElement extends BaseElement {
   color: string;
   bold?: boolean;
   italic?: boolean;
+  underline?: boolean;
   align: TextAlign;
   backgroundColor?: string;
   borderRadius?: number;
@@ -44,6 +45,10 @@ export interface ShapeElement extends BaseElement {
   text?: string;
   textColor?: string;
   fontSize?: number;
+  fontFamily?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
 }
 
 export interface ImageElement extends BaseElement {

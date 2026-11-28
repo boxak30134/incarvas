@@ -18,6 +18,12 @@ function toInchY(px: number): number {
   return Number(((px / SLIDE_HEIGHT) * PPTX_HEIGHT_IN).toFixed(3));
 }
 
+function extractPrimaryFontFace(fontFamily?: string): string {
+  if (!fontFamily) return 'Malgun Gothic';
+  const first = fontFamily.split(',')[0]?.replace(/['"]/g, '').trim();
+  return first || 'Malgun Gothic';
+}
+
 function stripHash(hex: string | undefined, fallback = 'FFFFFF'): string {
   if (!hex) return fallback;
   const cleaned = hex.replace('#', '').trim();
@@ -98,7 +104,10 @@ export async function exportDeckToPptx(
             h,
             fontSize: Math.round((el.fontSize ?? 16) * 0.75),
             color: stripHash(el.textColor, '0F172A'),
-            fontFace: 'Malgun Gothic',
+            fontFace: extractPrimaryFontFace(el.fontFamily),
+            bold: el.bold ?? true,
+            italic: Boolean(el.italic),
+            underline: el.underline ? { style: 'sng' } : undefined,
             align: 'center',
             valign: 'middle',
           });
@@ -111,9 +120,10 @@ export async function exportDeckToPptx(
           h,
           fontSize: Math.round(el.fontSize * 0.75),
           color: stripHash(el.color, '0F172A'),
-          fontFace: 'Malgun Gothic',
+          fontFace: extractPrimaryFontFace(el.fontFamily),
           bold: Boolean(el.bold),
           italic: Boolean(el.italic),
+          underline: el.underline ? { style: 'sng' } : undefined,
           align: el.align,
           valign: 'top',
           fill: el.backgroundColor

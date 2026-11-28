@@ -4,7 +4,12 @@ import {
   AlignLeft,
   AlignRight,
   Bold,
+  ClipboardPaste,
+  Copy,
+  CopyPlus,
+  Italic,
   Trash2,
+  Underline,
 } from 'lucide-react';
 import { useDeckStore } from '../store/useDeckStore';
 import type {
@@ -37,10 +42,20 @@ interface MarqueeBox {
   curY: number;
 }
 
+const FONT_OPTIONS = [
+  { label: 'Pretendard (기본)', value: 'Pretendard, sans-serif' },
+  { label: '맑은 고딕', value: "'Malgun Gothic', '맑은 고딕', sans-serif" },
+  { label: 'Noto Sans KR', value: "'Noto Sans KR', sans-serif" },
+  { label: '나눔고딕', value: "'Nanum Gothic', '나눔고딕', sans-serif" },
+  { label: '명조체 (Serif)', value: "'Noto Serif KR', Georgia, serif" },
+  { label: '고정폭 (Code)', value: "'D2Coding', 'Consolas', monospace" },
+];
+
 export const SlideCanvas: React.FC = () => {
   const deck = useDeckStore((s) => s.deck);
   const activeSlideId = useDeckStore((s) => s.activeSlideId);
   const selectedElementIds = useDeckStore((s) => s.selectedElementIds);
+  const clipboardElements = useDeckStore((s) => s.clipboardElements);
   const activeTool = useDeckStore((s) => s.activeTool);
   const penColor = useDeckStore((s) => s.penColor);
   const penWidth = useDeckStore((s) => s.penWidth);
@@ -52,6 +67,16 @@ export const SlideCanvas: React.FC = () => {
   );
   const deleteSelectedElements = useDeckStore(
     (s) => s.deleteSelectedElements,
+  );
+  const copySelectedElements = useDeckStore((s) => s.copySelectedElements);
+  const pasteClipboardElements = useDeckStore(
+    (s) => s.pasteClipboardElements,
+  );
+  const duplicateSelectedElements = useDeckStore(
+    (s) => s.duplicateSelectedElements,
+  );
+  const updateSelectedTextStyle = useDeckStore(
+    (s) => s.updateSelectedTextStyle,
   );
   const updateElement = useDeckStore((s) => s.updateElement);
   const commitSnapshotForUndo = useDeckStore((s) => s.commitSnapshotForUndo);
@@ -324,6 +349,151 @@ export const SlideCanvas: React.FC = () => {
           ? 'slide-pattern-lined'
           : '';
 
+  const selectedElements = activeSlide.elements.filter((el) =>
+    selectedElementIds.includes(el.id),
+  );
+  const firstTextStyled = selectedElements.find(
+    (el): el is TextElement | ShapeElement =>
+      el.type === 'text' || el.type === 'shape',
+  );
+
+  const currentFontFamily =
+    firstTextStyled?.fontFamily || 'Pretendard, sans-serif';
+  const currentFontSize =
+    firstTextStyled?.type === 'text'
+      ? firstTextStyled.fontSize
+      : (firstTextStyled?.fontSize ?? 16);
+  const currentTextColor =
+    firstTextStyled?.type === 'text'
+      ? firstTextStyled.color
+      : (firstTextStyled?.textColor ?? '#0f172a');
+  const currentBold =
+    firstTextStyled?.type === 'text'
+      ? Boolean(firstTextStyled.bold)
+      : firstTextStyled?.bold !== false;
+  const currentItalic = Boolean(firstTextStyled?.italic);
+  const currentUnderline = Boolean(firstTextStyled?.underline);
+
+  const renderTextStyleControls = () => {
+    if (!firstTextStyled) return null;
+    return (
+      <>
+        <select
+          aria-label="글자 폰트"
+          value={
+            FONT_OPTIONS.some((f) => f.value === currentFontFamily)
+              ? currentFontFamily
+              : 'Pretendard, sans-serif'
+          }
+          onChange={(e) =>
+            updateSelectedTextStyle({ fontFamily: e.target.value })
+          }
+          className="max-w-32 rounded border border-slate-300 bg-white px-1.5 py-1 text-xs text-slate-700 outline-none focus:border-blue-500"
+        >
+          {FONT_OPTIONS.map((f) => (
+            <option key={f.value} value={f.value}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+
+        <label className="flex items-center gap-1 text-slate-600">
+          크기
+          <input
+            type="number"
+            min={11}
+            max={72}
+            value={currentFontSize}
+            onChange={(e) =>
+              updateSelectedTextStyle({
+                fontSize: Number(e.target.value) || 18,
+              })
+            }
+            className="w-13 rounded border border-slate-300 px-1.5 py-0.5 text-xs"
+          />
+        </label>
+
+        <label className="flex items-center gap-1 text-slate-600">
+          폰트색
+          <input
+            type="color"
+            value={currentTextColor}
+            onChange={(e) =>
+              updateSelectedTextStyle({ color: e.target.value })
+            }
+            className="h-6 w-7 cursor-pointer rounded border border-slate-300"
+          />
+        </label>
+
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            title="진하기 (Bold)"
+            onClick={() => updateSelectedTextStyle({ bold: !currentBold })}
+            className={`rounded border px-1.5 py-1 ${
+              currentBold
+                ? 'border-blue-600 bg-blue-50 text-blue-700'
+                : 'border-slate-300 text-slate-700'
+            }`}
+          >
+            <Bold className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="기울기 (Italic)"
+            onClick={() => updateSelectedTextStyle({ italic: !currentItalic })}
+            className={`rounded border px-1.5 py-1 ${
+              currentItalic
+                ? 'border-blue-600 bg-blue-50 text-blue-700'
+                : 'border-slate-300 text-slate-700'
+            }`}
+          >
+            <Italic className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="밑줄 (Underline)"
+            onClick={() =>
+              updateSelectedTextStyle({ underline: !currentUnderline })
+            }
+            className={`rounded border px-1.5 py-1 ${
+              currentUnderline
+                ? 'border-blue-600 bg-blue-50 text-blue-700'
+                : 'border-slate-300 text-slate-700'
+            }`}
+          >
+            <Underline className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {firstTextStyled.type === 'text' && (
+          <div className="flex overflow-hidden rounded border border-slate-300">
+            {(['left', 'center', 'right'] as const).map((al) => (
+              <button
+                key={al}
+                type="button"
+                onClick={() => updateSelectedTextStyle({ align: al })}
+                className={`p-1 ${
+                  firstTextStyled.align === al
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-white text-slate-600'
+                }`}
+              >
+                {al === 'left' ? (
+                  <AlignLeft className="h-3.5 w-3.5" />
+                ) : al === 'center' ? (
+                  <AlignCenter className="h-3.5 w-3.5" />
+                ) : (
+                  <AlignRight className="h-3.5 w-3.5" />
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+      </>
+    );
+  };
+
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-slate-100">
       {/* 선택된 요소 속성 바 (호버 없이 상시 노출) */}
@@ -331,23 +501,50 @@ export const SlideCanvas: React.FC = () => {
         {selectedElementIds.length > 1 ? (
           <>
             <span className="rounded bg-blue-50 px-2 py-0.5 font-semibold text-blue-700">
-              선택된 요소 {selectedElementIds.length}개
+              선택 {selectedElementIds.length}개
             </span>
-            <span className="text-slate-600">
-              드래그로 다중 이동하거나 AI 패널에서 선택 요소만 디자인할 수 있습니다.
-            </span>
-            <div className="ml-auto flex items-center gap-1.5">
+            {renderTextStyleControls()}
+            <div className="ml-auto flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={copySelectedElements}
+                title="선택 요소 복사 (Ctrl+C)"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                복사
+              </button>
+              <button
+                type="button"
+                onClick={duplicateSelectedElements}
+                title="선택 요소 바로 복제 (Ctrl+D)"
+                className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 font-medium text-blue-700 hover:bg-blue-100"
+              >
+                <CopyPlus className="h-3.5 w-3.5" />
+                바로 복제
+              </button>
+              {clipboardElements.length > 0 && (
+                <button
+                  type="button"
+                  onClick={pasteClipboardElements}
+                  title="붙여넣기 (Ctrl+V)"
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 font-medium text-emerald-700 hover:bg-emerald-100"
+                >
+                  <ClipboardPaste className="h-3.5 w-3.5" />
+                  붙여넣기 ({clipboardElements.length})
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setSelectedElementIds([])}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1 font-medium text-slate-700 hover:bg-slate-50"
               >
                 선택 해제
               </button>
               <button
                 type="button"
                 onClick={deleteSelectedElements}
-                className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1 font-medium text-rose-700 hover:bg-rose-100"
+                className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2 py-1 font-medium text-rose-700 hover:bg-rose-100"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 일괄 삭제
@@ -366,83 +563,7 @@ export const SlideCanvas: React.FC = () => {
                     : '이미지'}
             </span>
 
-            {selectedElement.type === 'text' && (
-              <>
-                <label className="flex items-center gap-1 text-slate-600">
-                  크기
-                  <input
-                    type="number"
-                    min={11}
-                    max={72}
-                    value={selectedElement.fontSize}
-                    onChange={(e) =>
-                      updateElement(
-                        selectedElement.id,
-                        { fontSize: Number(e.target.value) || 18 },
-                        true,
-                      )
-                    }
-                    className="w-14 rounded border border-slate-300 px-1.5 py-0.5 text-xs"
-                  />
-                </label>
-                <label className="flex items-center gap-1 text-slate-600">
-                  글자색
-                  <input
-                    type="color"
-                    value={selectedElement.color}
-                    onChange={(e) =>
-                      updateElement(
-                        selectedElement.id,
-                        { color: e.target.value },
-                        true,
-                      )
-                    }
-                    className="h-6 w-7 cursor-pointer rounded border border-slate-300"
-                  />
-                </label>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateElement(
-                      selectedElement.id,
-                      { bold: !selectedElement.bold },
-                      true,
-                    )
-                  }
-                  className={`rounded border px-2 py-1 ${
-                    selectedElement.bold
-                      ? 'border-blue-600 bg-blue-50 text-blue-700'
-                      : 'border-slate-300 text-slate-700'
-                  }`}
-                >
-                  <Bold className="h-3.5 w-3.5" />
-                </button>
-                <div className="flex overflow-hidden rounded border border-slate-300">
-                  {(['left', 'center', 'right'] as const).map((al) => (
-                    <button
-                      key={al}
-                      type="button"
-                      onClick={() =>
-                        updateElement(selectedElement.id, { align: al }, true)
-                      }
-                      className={`p-1 ${
-                        selectedElement.align === al
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-white text-slate-600'
-                      }`}
-                    >
-                      {al === 'left' ? (
-                        <AlignLeft className="h-3.5 w-3.5" />
-                      ) : al === 'center' ? (
-                        <AlignCenter className="h-3.5 w-3.5" />
-                      ) : (
-                        <AlignRight className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
+            {renderTextStyleControls()}
 
             {selectedElement.type === 'shape' && (
               <>
@@ -479,19 +600,63 @@ export const SlideCanvas: React.FC = () => {
               </>
             )}
 
-            <button
-              type="button"
-              onClick={() => deleteElement(selectedElement.id)}
-              className="ml-auto inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1 font-medium text-rose-700 hover:bg-rose-100"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              삭제
-            </button>
+            <div className="ml-auto flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={copySelectedElements}
+                title="요소 복사 (Ctrl+C)"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                복사
+              </button>
+              <button
+                type="button"
+                onClick={duplicateSelectedElements}
+                title="요소 바로 복제 (Ctrl+D)"
+                className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 font-medium text-blue-700 hover:bg-blue-100"
+              >
+                <CopyPlus className="h-3.5 w-3.5" />
+                복제
+              </button>
+              {clipboardElements.length > 0 && (
+                <button
+                  type="button"
+                  onClick={pasteClipboardElements}
+                  title="붙여넣기 (Ctrl+V)"
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 font-medium text-emerald-700 hover:bg-emerald-100"
+                >
+                  <ClipboardPaste className="h-3.5 w-3.5" />
+                  붙여넣기 ({clipboardElements.length})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => deleteElement(selectedElement.id)}
+                className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1 font-medium text-rose-700 hover:bg-rose-100"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                삭제
+              </button>
+            </div>
           </>
         ) : (
-          <span className="text-slate-500">
-            마우스·S-Pen 드래그(또는 Shift+클릭)로 여러 요소를 선택해 AI 디자인을 한정 적용할 수 있습니다.
-          </span>
+          <div className="flex w-full items-center justify-between gap-2">
+            <span className="text-slate-500">
+              마우스·S-Pen 드래그(또는 Shift+클릭)로 여러 요소를 선택해 서식 변경·복사·AI 디자인을 적용할 수 있습니다.
+            </span>
+            {clipboardElements.length > 0 && (
+              <button
+                type="button"
+                onClick={pasteClipboardElements}
+                title="붙여넣기 (Ctrl+V)"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700 hover:bg-emerald-100"
+              >
+                <ClipboardPaste className="h-3.5 w-3.5" />
+                붙여넣기 ({clipboardElements.length})
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -749,6 +914,7 @@ const TextBoxItem: React.FC<{
           color: el.color,
           fontWeight: el.bold ? 700 : 400,
           fontStyle: el.italic ? 'italic' : 'normal',
+          textDecoration: el.underline ? 'underline' : 'none',
           textAlign: el.align,
           backgroundColor: el.backgroundColor || 'rgba(255,255,255,0.92)',
           borderRadius: el.borderRadius ?? 6,
@@ -767,6 +933,7 @@ const TextBoxItem: React.FC<{
         color: el.color,
         fontWeight: el.bold ? 700 : 400,
         fontStyle: el.italic ? 'italic' : 'normal',
+        textDecoration: el.underline ? 'underline' : 'none',
         textAlign: el.align,
         backgroundColor: el.backgroundColor,
         borderRadius: el.borderRadius ?? 6,
@@ -891,8 +1058,12 @@ const ShapeBoxItem: React.FC<{
           style={{
             color: el.textColor ?? '#0f172a',
             fontSize: el.fontSize ?? 16,
+            fontFamily: el.fontFamily || 'Pretendard, sans-serif',
+            fontWeight: el.bold === false ? 400 : 600,
+            fontStyle: el.italic ? 'italic' : 'normal',
+            textDecoration: el.underline ? 'underline' : 'none',
           }}
-          className="relative z-10 w-4/5 rounded bg-white/90 px-2 py-1 text-center font-semibold outline-none ring-1 ring-blue-500"
+          className="relative z-10 w-4/5 rounded bg-white/90 px-2 py-1 text-center outline-none ring-1 ring-blue-500"
         />
       ) : (
         el.text && (
@@ -900,8 +1071,12 @@ const ShapeBoxItem: React.FC<{
             style={{
               color: el.textColor ?? '#0f172a',
               fontSize: el.fontSize ?? 16,
+              fontFamily: el.fontFamily || 'Pretendard, sans-serif',
+              fontWeight: el.bold === false ? 400 : 600,
+              fontStyle: el.italic ? 'italic' : 'normal',
+              textDecoration: el.underline ? 'underline' : 'none',
             }}
-            className="relative z-10 px-2 text-center font-semibold"
+            className="relative z-10 px-2 text-center"
           >
             {el.text}
           </span>
