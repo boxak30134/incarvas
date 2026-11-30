@@ -18,9 +18,9 @@ import {
   sanitizeLogMessage,
 } from './cryptoStorage';
 
-const FIRST_CHUNK_TIMEOUT_MS = 9_000;
-const CHUNK_GAP_TIMEOUT_MS = 12_000;
-const TOTAL_REQUEST_BUDGET_MS = 45_000;
+const FIRST_CHUNK_TIMEOUT_MS = 15_000;
+const CHUNK_GAP_TIMEOUT_MS = 15_000;
+const TOTAL_REQUEST_BUDGET_MS = 90_000;
 
 export const AI_MODEL_OPTIONS: AiModelOption[] = [
   {
@@ -152,12 +152,14 @@ type ErrorKind =
   | 'fatal-auth'
   | 'cancelled';
 
-function classifyError(err: unknown): ErrorKind {
-  if (err instanceof DOMException && err.name === 'AbortError') {
-    return 'cancelled';
-  }
-  if (err instanceof Error && err.name === 'AbortError') {
-    return 'cancelled';
+function classifyError(err: unknown, isParentAborted = false): ErrorKind {
+  const isAbortErr =
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error &&
+      (err.name === 'AbortError' ||
+        err.message.toLowerCase().includes('aborted')));
+  if (isAbortErr) {
+    return isParentAborted ? 'cancelled' : 'retryable';
   }
   if (err instanceof TimeoutError || err instanceof EmptyStreamError) {
     return 'retryable';
@@ -1039,8 +1041,11 @@ export async function runSlideAiRequest(params: RunAiParams): Promise<AiRunResul
   } catch (err) {
     if (budgetTimedOut && !signal.aborted) {
       throw new Error(
-        'AI 서버 응답 시간이 초과되었습니다(45초). 잠시 후 [다시 시도]를 눌러 주세요.',
+        'AI 서버 응답 시간이 초과되었습니다(90초). 잠시 후 [다시 시도]를 눌러 주세요.',
       );
+    }
+    if (signal.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
     }
     const safeMsg = sanitizeLogMessage(
       err instanceof Error ? err.message : String(err),
@@ -1095,7 +1100,7 @@ async function runGeminiWithFallback(args: {
     apiKey,
     httpOptions: {
       retryOptions: { attempts: 1 },
-      timeout: FIRST_CHUNK_TIMEOUT_MS,
+      timeout: TOTAL_REQUEST_BUDGET_MS,
     },
   });
   const parts: Array<
@@ -1152,12 +1157,12 @@ async function runGeminiWithFallback(args: {
               contents: [{ role: 'user', parts }],
               config: {
                 systemInstruction,
-                maxOutputTokens: mode === 'design' ? 4096 : 1500,
+                maxOutputTokens: mode === 'design' ? 8192 : 1500,
                 temperature: mode === 'design' ? 0.5 : 0.4,
                 abortSignal: attemptController.signal,
                 httpOptions: {
                   retryOptions: { attempts: 1 },
-                  timeout: FIRST_CHUNK_TIMEOUT_MS,
+                  timeout: TOTAL_REQUEST_BUDGET_MS,
                 },
                 ...(useAdvancedConfig
                   ? {
@@ -1232,7 +1237,7 @@ async function runGeminiWithFallback(args: {
       } catch (err) {
         attemptController.abort();
         lastError = err;
-        const kind = classifyError(err);
+        const kind = classifyError(err, signal.aborted);
 
         if (kind === 'cancelled') {
           onStatus('cancelled');
@@ -1420,7 +1425,7 @@ async function fetchSseWithRetry(args: {
       return accumulated;
     } catch (err) {
       lastError = err;
-      const kind = classifyError(err);
+      const kind = classifyError(err, signal.aborted);
       if (kind === 'cancelled') throw err;
 
       if (accumulated.trim().length > 0) {
@@ -1488,7 +1493,7 @@ async function runOpenAiCompletion(args: {
     body: {
       model: modelId,
       stream: true,
-      max_tokens: mode === 'design' ? 4096 : 2048,
+      max_tokens: mode === 'design' ? 8192 : 2048,
       ...(mode === 'design'
         ? { response_format: { type: 'json_object' } }
         : {}),
@@ -1566,7 +1571,7 @@ async function runAnthropicCompletion(args: {
     body: {
       model: modelId,
       stream: true,
-      max_tokens: mode === 'design' ? 4096 : 2048,
+      max_tokens: mode === 'design' ? 8192 : 2048,
       system: systemInstruction,
       messages: [{ role: 'user', content }],
     },
