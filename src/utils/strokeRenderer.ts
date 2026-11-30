@@ -336,12 +336,16 @@ async function drawElementToCanvas(
             : cellAlign === 'right'
               ? cx + cellW - 6
               : cx + cellW / 2;
-        ctx.fillText(
-          cell.slice(0, 24),
-          textX,
-          cy + cellH / 2,
-          Math.max(8, cellW - 10),
-        );
+        const lines = wrapTextLines(ctx, cell, Math.max(8, cellW - 10));
+        const lineHeight = cellFontSize * 1.25;
+        const startY =
+          cy + cellH / 2 - ((lines.length - 1) * lineHeight) / 2;
+        lines.forEach((line, lIdx) => {
+          const ly = startY + lIdx * lineHeight;
+          if (ly >= cy && ly <= cy + cellH) {
+            ctx.fillText(line, textX, ly, Math.max(8, cellW - 10));
+          }
+        });
         cx += cellW;
       });
       cy += cellH;
