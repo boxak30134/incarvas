@@ -19,10 +19,16 @@ import type {
   ShapeElement,
   SlideElement,
   TextElement,
+  TextRun,
 } from '../types/slide';
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types/slide';
 import { focusWithoutScroll, isImeComposing } from '../utils/koreanIme';
 import { renderSlideToDataUrl } from '../utils/strokeRenderer';
+import {
+  getEffectiveRuns,
+  getStyleAtSelection,
+  reconcileTextRuns,
+} from '../utils/textRuns';
 import { ColorPickerControl } from './ColorPickerControl';
 import { StylusOverlay } from './StylusOverlay';
 
@@ -85,6 +91,7 @@ export const SlideCanvas: React.FC = () => {
   const updateSelectedTextStyle = useDeckStore(
     (s) => s.updateSelectedTextStyle,
   );
+  const updateTextRangeStyle = useDeckStore((s) => s.updateTextRangeStyle);
   const updateElement = useDeckStore((s) => s.updateElement);
   const commitSnapshotForUndo = useDeckStore((s) => s.commitSnapshotForUndo);
   const deleteElement = useDeckStore((s) => s.deleteElement);
@@ -364,27 +371,99 @@ export const SlideCanvas: React.FC = () => {
       el.type === 'text' || el.type === 'shape',
   );
 
+  const [textSelection, setTextSelection] = useState<{
+    elementId: string;
+    start: number;
+    end: number;
+  } | null>(null);
+
+  useEffect(() => {
+    setTextSelection(null);
+  }, [editingId]);
+
+  const hasRangeSelection = Boolean(
+    editingId &&
+      textSelection &&
+      textSelection.elementId === editingId &&
+      textSelection.start < textSelection.end &&
+      selectedElement &&
+      (selectedElement.type === 'text' || selectedElement.type === 'shape'),
+  );
+
+  const selectionStyle =
+    hasRangeSelection &&
+    selectedElement &&
+    (selectedElement.type === 'text' || selectedElement.type === 'shape') &&
+    textSelection
+      ? getStyleAtSelection(selectedElement, textSelection.start)
+      : null;
+
+  const applyTextStyle = (
+    style: Partial<Omit<TextRun, 'text'>> & { align?: 'left' | 'center' | 'right' },
+  ) => {
+    if (
+      hasRangeSelection &&
+      textSelection &&
+      selectedElement &&
+      (style.fontFamily !== undefined ||
+        style.fontSize !== undefined ||
+        style.color !== undefined ||
+        style.bold !== undefined ||
+        style.italic !== undefined ||
+        style.underline !== undefined)
+    ) {
+      const { align: _align, ...runStyle } = style;
+      updateTextRangeStyle(
+        selectedElement.id,
+        textSelection.start,
+        textSelection.end,
+        runStyle,
+      );
+      if (style.align !== undefined) {
+        updateSelectedTextStyle({ align: style.align });
+      }
+      return;
+    }
+    updateSelectedTextStyle(style);
+  };
+
   const currentFontFamily =
-    firstTextStyled?.fontFamily || 'Pretendard, sans-serif';
+    selectionStyle?.fontFamily ??
+    (firstTextStyled?.fontFamily || 'Pretendard, sans-serif');
   const currentFontSize =
-    firstTextStyled?.type === 'text'
+    selectionStyle?.fontSize ??
+    (firstTextStyled?.type === 'text'
       ? firstTextStyled.fontSize
-      : (firstTextStyled?.fontSize ?? 16);
+      : (firstTextStyled?.fontSize ?? 16));
   const currentTextColor =
-    firstTextStyled?.type === 'text'
+    selectionStyle?.color ??
+    (firstTextStyled?.type === 'text'
       ? firstTextStyled.color
-      : (firstTextStyled?.textColor ?? '#0f172a');
+      : (firstTextStyled?.textColor ?? '#0f172a'));
   const currentBold =
-    firstTextStyled?.type === 'text'
-      ? Boolean(firstTextStyled.bold)
-      : firstTextStyled?.bold !== false;
-  const currentItalic = Boolean(firstTextStyled?.italic);
-  const currentUnderline = Boolean(firstTextStyled?.underline);
+    selectionStyle?.bold !== undefined
+      ? selectionStyle.bold
+      : firstTextStyled?.type === 'text'
+        ? Boolean(firstTextStyled.bold)
+        : firstTextStyled?.bold !== false;
+  const currentItalic =
+    selectionStyle?.italic !== undefined
+      ? selectionStyle.italic
+      : Boolean(firstTextStyled?.italic);
+  const currentUnderline =
+    selectionStyle?.underline !== undefined
+      ? selectionStyle.underline
+      : Boolean(firstTextStyled?.underline);
 
   const renderTextStyleControls = () => {
     if (!firstTextStyled) return null;
     return (
       <>
+        {hasRangeSelection && textSelection && (
+          <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200">
+            부분 선택 ({textSelection.end - textSelection.start}자)
+          </span>
+        )}
         <select
           aria-label="글자 폰트"
           value={
@@ -392,9 +471,7 @@ export const SlideCanvas: React.FC = () => {
               ? currentFontFamily
               : 'Pretendard, sans-serif'
           }
-          onChange={(e) =>
-            updateSelectedTextStyle({ fontFamily: e.target.value })
-          }
+          onChange={(e) => applyTextStyle({ fontFamily: e.target.value })}
           className="max-w-32 rounded border border-slate-300 bg-white px-1.5 py-1 text-xs text-slate-700 outline-none focus:border-blue-500"
         >
           {FONT_OPTIONS.map((f) => (
@@ -412,7 +489,7 @@ export const SlideCanvas: React.FC = () => {
             max={72}
             value={currentFontSize}
             onChange={(e) =>
-              updateSelectedTextStyle({
+              applyTextStyle({
                 fontSize: Number(e.target.value) || 18,
               })
             }
@@ -423,7 +500,7 @@ export const SlideCanvas: React.FC = () => {
         <ColorPickerControl
           label="폰트색"
           value={currentTextColor}
-          onChange={(hex) => updateSelectedTextStyle({ color: hex })}
+          onChange={(hex) => applyTextStyle({ color: hex })}
           onStartCanvasEyedropper={() => void startCanvasEyedropper('textColor')}
           isEyedropperActive={eyedropperTarget === 'textColor'}
         />
@@ -432,7 +509,7 @@ export const SlideCanvas: React.FC = () => {
           <button
             type="button"
             title="진하기 (Bold)"
-            onClick={() => updateSelectedTextStyle({ bold: !currentBold })}
+            onClick={() => applyTextStyle({ bold: !currentBold })}
             className={`rounded border px-1.5 py-1 ${
               currentBold
                 ? 'border-blue-600 bg-blue-50 text-blue-700'
@@ -444,7 +521,7 @@ export const SlideCanvas: React.FC = () => {
           <button
             type="button"
             title="기울기 (Italic)"
-            onClick={() => updateSelectedTextStyle({ italic: !currentItalic })}
+            onClick={() => applyTextStyle({ italic: !currentItalic })}
             className={`rounded border px-1.5 py-1 ${
               currentItalic
                 ? 'border-blue-600 bg-blue-50 text-blue-700'
@@ -456,9 +533,7 @@ export const SlideCanvas: React.FC = () => {
           <button
             type="button"
             title="밑줄 (Underline)"
-            onClick={() =>
-              updateSelectedTextStyle({ underline: !currentUnderline })
-            }
+            onClick={() => applyTextStyle({ underline: !currentUnderline })}
             className={`rounded border px-1.5 py-1 ${
               currentUnderline
                 ? 'border-blue-600 bg-blue-50 text-blue-700'
@@ -475,7 +550,7 @@ export const SlideCanvas: React.FC = () => {
               <button
                 key={al}
                 type="button"
-                onClick={() => updateSelectedTextStyle({ align: al })}
+                onClick={() => applyTextStyle({ align: al })}
                 className={`p-1 ${
                   firstTextStyled.align === al
                     ? 'bg-blue-600 text-white'
@@ -598,7 +673,10 @@ export const SlideCanvas: React.FC = () => {
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-slate-100">
       {/* 선택된 요소 속성 바 (호버 없이 상시 노출) */}
-      <div className="flex min-h-11 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-1.5 text-xs">
+      <div
+        data-text-toolbar="true"
+        className="flex min-h-11 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-1.5 text-xs"
+      >
         {selectedElementIds.length > 1 ? (
           <>
             <span className="rounded bg-blue-50 px-2 py-0.5 font-semibold text-blue-700">
@@ -821,8 +899,14 @@ export const SlideCanvas: React.FC = () => {
                       <TextBoxItem
                         el={el}
                         isEditing={isEditing}
+                        onSelectionChange={(start, end) =>
+                          setTextSelection({ elementId: el.id, start, end })
+                        }
                         onCommit={(text) => {
-                          updateElement(el.id, { text }, true);
+                          const textRuns = el.textRuns
+                            ? reconcileTextRuns(el.textRuns, el.text, text)
+                            : undefined;
+                          updateElement(el.id, { text, textRuns }, true);
                           setEditingId(null);
                         }}
                       />
@@ -832,8 +916,18 @@ export const SlideCanvas: React.FC = () => {
                       <ShapeBoxItem
                         el={el}
                         isEditing={isEditing}
+                        onSelectionChange={(start, end) =>
+                          setTextSelection({ elementId: el.id, start, end })
+                        }
                         onCommitText={(text) => {
-                          updateElement(el.id, { text }, true);
+                          const textRuns = el.textRuns
+                            ? reconcileTextRuns(
+                                el.textRuns,
+                                el.text ?? '',
+                                text,
+                              )
+                            : undefined;
+                          updateElement(el.id, { text, textRuns }, true);
                           setEditingId(null);
                         }}
                       />
@@ -980,8 +1074,9 @@ export const SlideCanvas: React.FC = () => {
 const TextBoxItem: React.FC<{
   el: TextElement;
   isEditing: boolean;
+  onSelectionChange?: (start: number, end: number) => void;
   onCommit: (nextText: string) => void;
-}> = ({ el, isEditing, onCommit }) => {
+}> = ({ el, isEditing, onSelectionChange, onCommit }) => {
   const [draft, setDraft] = useState(el.text);
   const ref = useRef<HTMLTextAreaElement | null>(null);
   const committedRef = useRef(false);
@@ -1006,6 +1101,13 @@ const TextBoxItem: React.FC<{
     onCommit(value);
   };
 
+  const handleSelectReport = (e: React.SyntheticEvent<HTMLTextAreaElement>) => {
+    onSelectionChange?.(
+      e.currentTarget.selectionStart ?? 0,
+      e.currentTarget.selectionEnd ?? 0,
+    );
+  };
+
   if (isEditing) {
     return (
       <textarea
@@ -1018,7 +1120,18 @@ const TextBoxItem: React.FC<{
         value={draft}
         onPointerDown={(e) => e.stopPropagation()}
         onChange={(e) => setDraft(e.target.value)}
-        onBlur={(e) => commitOnce(e.currentTarget.value)}
+        onSelect={handleSelectReport}
+        onKeyUp={handleSelectReport}
+        onMouseUp={handleSelectReport}
+        onBlur={(e) => {
+          if (
+            e.relatedTarget instanceof HTMLElement &&
+            e.relatedTarget.closest('[data-text-toolbar="true"]')
+          ) {
+            return;
+          }
+          commitOnce(e.currentTarget.value);
+        }}
         onKeyDown={(e) => {
           if (isImeComposing(e)) return;
           if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Escape') {
@@ -1063,7 +1176,21 @@ const TextBoxItem: React.FC<{
         el.backgroundColor ? 'overflow-hidden' : 'overflow-visible'
       }`}
     >
-      {el.text}
+      {getEffectiveRuns(el).map((run, idx) => (
+        <span
+          key={idx}
+          style={{
+            fontSize: run.fontSize,
+            fontFamily: run.fontFamily,
+            color: run.color,
+            fontWeight: run.bold ? 700 : 400,
+            fontStyle: run.italic ? 'italic' : 'normal',
+            textDecoration: run.underline ? 'underline' : 'none',
+          }}
+        >
+          {run.text}
+        </span>
+      ))}
     </div>
   );
 };
@@ -1071,8 +1198,9 @@ const TextBoxItem: React.FC<{
 const ShapeBoxItem: React.FC<{
   el: ShapeElement;
   isEditing: boolean;
+  onSelectionChange?: (start: number, end: number) => void;
   onCommitText: (text: string) => void;
-}> = ({ el, isEditing, onCommitText }) => {
+}> = ({ el, isEditing, onSelectionChange, onCommitText }) => {
   const [draft, setDraft] = useState(el.text ?? '');
   const ref = useRef<HTMLTextAreaElement | null>(null);
   const committedRef = useRef(false);
@@ -1178,7 +1306,33 @@ const ShapeBoxItem: React.FC<{
           value={draft}
           onPointerDown={(e) => e.stopPropagation()}
           onChange={(e) => setDraft(e.target.value)}
-          onBlur={(e) => commitOnce(e.currentTarget.value)}
+          onSelect={(e) =>
+            onSelectionChange?.(
+              e.currentTarget.selectionStart ?? 0,
+              e.currentTarget.selectionEnd ?? 0,
+            )
+          }
+          onKeyUp={(e) =>
+            onSelectionChange?.(
+              e.currentTarget.selectionStart ?? 0,
+              e.currentTarget.selectionEnd ?? 0,
+            )
+          }
+          onMouseUp={(e) =>
+            onSelectionChange?.(
+              e.currentTarget.selectionStart ?? 0,
+              e.currentTarget.selectionEnd ?? 0,
+            )
+          }
+          onBlur={(e) => {
+            if (
+              e.relatedTarget instanceof HTMLElement &&
+              e.relatedTarget.closest('[data-text-toolbar="true"]')
+            ) {
+              return;
+            }
+            commitOnce(e.currentTarget.value);
+          }}
           onKeyDown={(e) => {
             if (isImeComposing(e)) return;
             if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Escape') {
@@ -1211,7 +1365,21 @@ const ShapeBoxItem: React.FC<{
             }}
             className="relative z-10 max-w-full px-2 text-center leading-snug"
           >
-            {el.text}
+            {getEffectiveRuns(el).map((run, idx) => (
+              <span
+                key={idx}
+                style={{
+                  fontSize: run.fontSize,
+                  fontFamily: run.fontFamily,
+                  color: run.color,
+                  fontWeight: run.bold ? 700 : 400,
+                  fontStyle: run.italic ? 'italic' : 'normal',
+                  textDecoration: run.underline ? 'underline' : 'none',
+                }}
+              >
+                {run.text}
+              </span>
+            ))}
           </span>
         )
       )}
