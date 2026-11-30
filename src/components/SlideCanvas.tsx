@@ -4,10 +4,12 @@ import {
   AlignLeft,
   AlignRight,
   Bold,
+  BringToFront,
   ClipboardPaste,
   Copy,
   CopyPlus,
   Italic,
+  SendToBack,
   Trash2,
   Underline,
 } from 'lucide-react';
@@ -20,6 +22,8 @@ import type {
 } from '../types/slide';
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types/slide';
 import { focusWithoutScroll, isImeComposing } from '../utils/koreanIme';
+import { renderSlideToDataUrl } from '../utils/strokeRenderer';
+import { ColorPickerControl } from './ColorPickerControl';
 import { StylusOverlay } from './StylusOverlay';
 
 interface DragState {
@@ -75,6 +79,9 @@ export const SlideCanvas: React.FC = () => {
   const duplicateSelectedElements = useDeckStore(
     (s) => s.duplicateSelectedElements,
   );
+  const bringSelectedToFront = useDeckStore((s) => s.bringSelectedToFront);
+  const sendSelectedToBack = useDeckStore((s) => s.sendSelectedToBack);
+  const addRecentColor = useDeckStore((s) => s.addRecentColor);
   const updateSelectedTextStyle = useDeckStore(
     (s) => s.updateSelectedTextStyle,
   );
@@ -413,17 +420,13 @@ export const SlideCanvas: React.FC = () => {
           />
         </label>
 
-        <label className="flex items-center gap-1 text-slate-600">
-          폰트색
-          <input
-            type="color"
-            value={currentTextColor}
-            onChange={(e) =>
-              updateSelectedTextStyle({ color: e.target.value })
-            }
-            className="h-6 w-7 cursor-pointer rounded border border-slate-300"
-          />
-        </label>
+        <ColorPickerControl
+          label="폰트색"
+          value={currentTextColor}
+          onChange={(hex) => updateSelectedTextStyle({ color: hex })}
+          onStartCanvasEyedropper={() => void startCanvasEyedropper('textColor')}
+          isEyedropperActive={eyedropperTarget === 'textColor'}
+        />
 
         <div className="flex items-center gap-0.5">
           <button
@@ -494,6 +497,104 @@ export const SlideCanvas: React.FC = () => {
     );
   };
 
+  const [eyedropperTarget, setEyedropperTarget] = useState<
+    'textColor' | 'shapeFill' | 'shapeStroke' | null
+  >(null);
+  const eyedropperCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const startCanvasEyedropper = async (
+    target: 'textColor' | 'shapeFill' | 'shapeStroke',
+  ) => {
+    setEyedropperTarget(target);
+    try {
+      const dataUrl = await renderSlideToDataUrl(activeSlide, {
+        scale: 2,
+        mimeType: 'image/png',
+        includeInk: true,
+      });
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0);
+          eyedropperCanvasRef.current = canvas;
+        }
+      };
+      img.src = dataUrl;
+    } catch {
+      setEyedropperTarget(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!eyedropperTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setEyedropperTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [eyedropperTarget]);
+
+  const handleCanvasEyedropperClick = (
+    e: React.PointerEvent<HTMLDivElement>,
+  ) => {
+    e.stopPropagation();
+    const canvas = eyedropperCanvasRef.current;
+    if (!canvas || !eyedropperTarget) {
+      setEyedropperTarget(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const sx = ((e.clientX - rect.left) / rect.width) * canvas.width;
+    const sy = ((e.clientY - rect.top) / rect.height) * canvas.height;
+    const px = Math.max(0, Math.min(canvas.width - 1, Math.floor(sx)));
+    const py = Math.max(0, Math.min(canvas.height - 1, Math.floor(sy)));
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const [r, g, b] = ctx.getImageData(px, py, 1, 1).data;
+      const hex = `#${[r, g, b]
+        .map((n) => n.toString(16).padStart(2, '0'))
+        .join('')}`;
+      if (eyedropperTarget === 'textColor') {
+        updateSelectedTextStyle({ color: hex });
+      } else if (eyedropperTarget === 'shapeFill' && selectedElement) {
+        updateElement(selectedElement.id, { fill: hex }, true);
+      } else if (eyedropperTarget === 'shapeStroke' && selectedElement) {
+        updateElement(selectedElement.id, { stroke: hex }, true);
+      }
+      addRecentColor(hex);
+    }
+    setEyedropperTarget(null);
+  };
+
+  const renderLayerOrderControls = () => (
+    <>
+      <button
+        type="button"
+        onClick={bringSelectedToFront}
+        title="맨 앞으로 보내기"
+        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 font-medium text-slate-700 hover:bg-slate-50"
+      >
+        <BringToFront className="h-3.5 w-3.5" />
+        맨 앞으로
+      </button>
+      <button
+        type="button"
+        onClick={sendSelectedToBack}
+        title="맨 뒤로 보내기"
+        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 font-medium text-slate-700 hover:bg-slate-50"
+      >
+        <SendToBack className="h-3.5 w-3.5" />
+        맨 뒤로
+      </button>
+    </>
+  );
+
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-slate-100">
       {/* 선택된 요소 속성 바 (호버 없이 상시 노출) */}
@@ -505,6 +606,7 @@ export const SlideCanvas: React.FC = () => {
             </span>
             {renderTextStyleControls()}
             <div className="ml-auto flex flex-wrap items-center gap-1.5">
+              {renderLayerOrderControls()}
               <button
                 type="button"
                 onClick={copySelectedElements}
@@ -567,40 +669,33 @@ export const SlideCanvas: React.FC = () => {
 
             {selectedElement.type === 'shape' && (
               <>
-                <label className="flex items-center gap-1 text-slate-600">
-                  채우기
-                  <input
-                    type="color"
-                    value={selectedElement.fill}
-                    onChange={(e) =>
-                      updateElement(
-                        selectedElement.id,
-                        { fill: e.target.value },
-                        true,
-                      )
-                    }
-                    className="h-6 w-7 cursor-pointer rounded border border-slate-300"
-                  />
-                </label>
-                <label className="flex items-center gap-1 text-slate-600">
-                  테두리
-                  <input
-                    type="color"
-                    value={selectedElement.stroke}
-                    onChange={(e) =>
-                      updateElement(
-                        selectedElement.id,
-                        { stroke: e.target.value },
-                        true,
-                      )
-                    }
-                    className="h-6 w-7 cursor-pointer rounded border border-slate-300"
-                  />
-                </label>
+                <ColorPickerControl
+                  label="채우기"
+                  value={selectedElement.fill}
+                  onChange={(hex) =>
+                    updateElement(selectedElement.id, { fill: hex }, true)
+                  }
+                  onStartCanvasEyedropper={() =>
+                    void startCanvasEyedropper('shapeFill')
+                  }
+                  isEyedropperActive={eyedropperTarget === 'shapeFill'}
+                />
+                <ColorPickerControl
+                  label="테두리"
+                  value={selectedElement.stroke}
+                  onChange={(hex) =>
+                    updateElement(selectedElement.id, { stroke: hex }, true)
+                  }
+                  onStartCanvasEyedropper={() =>
+                    void startCanvasEyedropper('shapeStroke')
+                  }
+                  isEyedropperActive={eyedropperTarget === 'shapeStroke'}
+                />
               </>
             )}
 
             <div className="ml-auto flex flex-wrap items-center gap-1.5">
+              {renderLayerOrderControls()}
               <button
                 type="button"
                 onClick={copySelectedElements}
@@ -847,6 +942,18 @@ export const SlideCanvas: React.FC = () => {
               onAddStroke={addInkStroke}
               onEraseStrokes={eraseStrokesByIds}
             />
+
+            {eyedropperTarget && (
+              <div
+                onPointerDown={handleCanvasEyedropperClick}
+                style={{ zIndex: 45 }}
+                className="absolute inset-0 cursor-crosshair bg-blue-950/5"
+              >
+                <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-full bg-slate-900/85 px-3 py-1 text-xs font-medium text-white shadow">
+                  색상을 추출할 위치를 클릭하세요 (ESC 취소)
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

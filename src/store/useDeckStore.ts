@@ -103,6 +103,7 @@ interface DeckState {
   activeTool: EditorTool;
   penColor: string;
   penWidth: number;
+  recentColors: string[];
   past: DeckDocument[];
   future: DeckDocument[];
 
@@ -124,6 +125,7 @@ interface DeckState {
   setActiveTool: (tool: EditorTool) => void;
   setPenColor: (color: string) => void;
   setPenWidth: (width: number) => void;
+  addRecentColor: (color: string) => void;
   setSelectedElementId: (id: string | null) => void;
   setSelectedElementIds: (ids: string[]) => void;
   toggleSelectedElementId: (id: string) => void;
@@ -131,6 +133,8 @@ interface DeckState {
   copySelectedElements: () => void;
   pasteClipboardElements: () => void;
   duplicateSelectedElements: () => void;
+  bringSelectedToFront: () => void;
+  sendSelectedToBack: () => void;
   updateSelectedTextStyle: (style: {
     fontFamily?: string;
     fontSize?: number;
@@ -216,6 +220,41 @@ function pushHistory(
   };
 }
 
+function reorderSelectedLayer(
+  state: DeckState,
+  direction: 'front' | 'back',
+): DeckState | Partial<DeckState> {
+  if (state.selectedElementIds.length === 0) return state;
+  const idSet = new Set(state.selectedElementIds);
+  let changed = false;
+
+  const slides = state.deck.slides.map((s) => {
+    if (s.id !== state.activeSlideId) return s;
+    const sorted = [...s.elements].sort((a, b) => a.zIndex - b.zIndex);
+    const targets = sorted.filter((el) => idSet.has(el.id));
+    const others = sorted.filter((el) => !idSet.has(el.id));
+    if (targets.length === 0 || others.length === 0) return s;
+
+    const reordered =
+      direction === 'front' ? [...others, ...targets] : [...targets, ...others];
+    const alreadyOrdered =
+      sorted.every((el, idx) => el.id === reordered[idx].id) &&
+      sorted.every(
+        (el, idx) => idx === 0 || el.zIndex > sorted[idx - 1].zIndex,
+      );
+    if (alreadyOrdered) return s;
+
+    changed = true;
+    return {
+      ...s,
+      elements: reordered.map((el, idx) => ({ ...el, zIndex: idx + 1 })),
+    };
+  });
+
+  if (!changed) return state;
+  return pushHistory(state, { ...state.deck, slides });
+}
+
 export const useDeckStore = create<DeckState>()(
   persist(
     (set) => ({
@@ -228,6 +267,7 @@ export const useDeckStore = create<DeckState>()(
       activeTool: 'select',
       penColor: '#ef4444',
       penWidth: 3,
+      recentColors: [],
       past: [],
       future: [],
 
@@ -451,6 +491,12 @@ export const useDeckStore = create<DeckState>()(
             activeTool: 'select',
           };
         }),
+
+      bringSelectedToFront: () =>
+        set((state) => reorderSelectedLayer(state, 'front')),
+
+      sendSelectedToBack: () =>
+        set((state) => reorderSelectedLayer(state, 'back')),
 
       updateSelectedTextStyle: (style) =>
         set((state) => {
@@ -868,6 +914,17 @@ export const useDeckStore = create<DeckState>()(
         })),
 
       clearAiMessages: () => set({ aiMessages: [] }),
+
+      addRecentColor: (color) =>
+        set((state) => {
+          const normalized = color.trim().toLowerCase();
+          if (!/^#[0-9a-f]{6}$/i.test(normalized)) return state;
+          const next = [
+            normalized,
+            ...state.recentColors.filter((c) => c.toLowerCase() !== normalized),
+          ].slice(0, 8);
+          return { recentColors: next };
+        }),
     }),
     {
       name: 'incarvas-ai-chat-persist-v1',
@@ -875,6 +932,7 @@ export const useDeckStore = create<DeckState>()(
         aiProvider: state.aiProvider,
         aiModelId: state.aiModelId,
         aiMessages: state.aiMessages,
+        recentColors: state.recentColors,
       }),
     },
   ),
