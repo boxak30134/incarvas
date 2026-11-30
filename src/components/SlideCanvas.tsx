@@ -1425,9 +1425,16 @@ export const SlideCanvas: React.FC = () => {
                                               : ''
                                           }`}
                                         >
-                                          <input
-                                            type="text"
+                                          <textarea
                                             lang="ko"
+                                            inputMode="text"
+                                            autoCapitalize="off"
+                                            autoCorrect="off"
+                                            spellCheck={false}
+                                            rows={Math.max(
+                                              1,
+                                              cell.split('\n').length,
+                                            )}
                                             value={cell}
                                             onPointerDown={(ev) => {
                                               ev.stopPropagation();
@@ -1445,6 +1452,17 @@ export const SlideCanvas: React.FC = () => {
                                                 row: rIdx,
                                                 col: cIdx,
                                               });
+                                            }}
+                                            onKeyDown={(ev) => {
+                                              if (isImeComposing(ev)) return;
+                                              if (
+                                                (ev.key === 'Enter' &&
+                                                  !ev.shiftKey) ||
+                                                ev.key === 'Escape'
+                                              ) {
+                                                ev.preventDefault();
+                                                ev.currentTarget.blur();
+                                              }
                                             }}
                                             onChange={(ev) => {
                                               const nextRows = el.rows.map(
@@ -1476,7 +1494,7 @@ export const SlideCanvas: React.FC = () => {
                                                 : 'none',
                                               textAlign: cellAlign,
                                             }}
-                                            className="w-full bg-transparent outline-none"
+                                            className="w-full resize-none bg-transparent leading-snug outline-none"
                                           />
                                         </td>
                                       );
