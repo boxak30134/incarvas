@@ -307,23 +307,39 @@ async function drawElementToCanvas(
 
     el.rows.forEach((row, rIdx) => {
       row.forEach((cell, cIdx) => {
+        const cs = el.cellStyles?.[`${rIdx}:${cIdx}`];
+        const cellBg = cs?.bg ?? (rIdx === 0 ? el.headerBg : el.cellBg);
+        const cellColor =
+          cs?.color ?? (rIdx === 0 ? '#ffffff' : el.textColor);
+        const cellFontSize = cs?.fontSize ?? el.fontSize;
+        const cellFontFamily = cs?.fontFamily ?? 'Pretendard, sans-serif';
+        const cellBold = cs?.bold !== undefined ? cs.bold : rIdx === 0;
+        const cellItalic = cs?.italic ? 'italic ' : '';
+        const cellAlign = cs?.align ?? 'center';
+
         const cx = el.x + cIdx * cellW;
         const cy = el.y + rIdx * cellH;
-        ctx.fillStyle = rIdx === 0 ? el.headerBg : el.cellBg;
+        ctx.fillStyle = cellBg;
         ctx.fillRect(cx, cy, cellW, cellH);
         ctx.strokeStyle = el.borderColor;
         ctx.lineWidth = 1;
         ctx.strokeRect(cx, cy, cellW, cellH);
 
-        ctx.fillStyle = rIdx === 0 ? '#ffffff' : el.textColor;
-        ctx.font = `${rIdx === 0 ? '600' : '400'} ${el.fontSize}px Pretendard, sans-serif`;
-        ctx.textAlign = 'center';
+        ctx.fillStyle = cellColor;
+        ctx.font = `${cellItalic}${cellBold ? '700' : '400'} ${cellFontSize}px ${cellFontFamily}`;
+        ctx.textAlign = cellAlign;
         ctx.textBaseline = 'middle';
+        const textX =
+          cellAlign === 'left'
+            ? cx + 6
+            : cellAlign === 'right'
+              ? cx + cellW - 6
+              : cx + cellW / 2;
         ctx.fillText(
           cell.slice(0, 24),
-          cx + cellW / 2,
+          textX,
           cy + cellH / 2,
-          cellW - 8,
+          cellW - 10,
         );
       });
     });

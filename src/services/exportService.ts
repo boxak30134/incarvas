@@ -173,27 +173,34 @@ export async function exportDeckToPptx(
         });
       } else if (el.type === 'table') {
         const tableRows: PptxGenJS.TableRow[] = el.rows.map((row, rIdx) =>
-          row.map((cell) => ({
-            text: cell,
-            options: {
-              fill: {
-                color: stripHash(
-                  rIdx === 0 ? el.headerBg : el.cellBg,
-                  rIdx === 0 ? '1E3A8A' : 'FFFFFF',
-                ),
+          row.map((cell, cIdx) => {
+            const cs = el.cellStyles?.[`${rIdx}:${cIdx}`];
+            const cellBg = cs?.bg ?? (rIdx === 0 ? el.headerBg : el.cellBg);
+            const cellColor =
+              cs?.color ?? (rIdx === 0 ? '#FFFFFF' : el.textColor);
+            const cellFontSize = cs?.fontSize ?? el.fontSize;
+            const cellBold = cs?.bold !== undefined ? cs.bold : rIdx === 0;
+            return {
+              text: cell,
+              options: {
+                fill: {
+                  color: stripHash(cellBg, rIdx === 0 ? '1E3A8A' : 'FFFFFF'),
+                },
+                color: stripHash(cellColor, rIdx === 0 ? 'FFFFFF' : '0F172A'),
+                bold: cellBold,
+                italic: Boolean(cs?.italic),
+                underline: cs?.underline ? { style: 'sng' as const } : undefined,
+                fontSize: Math.round(cellFontSize * 0.75),
+                fontFace: extractPrimaryFontFace(cs?.fontFamily),
+                align: cs?.align ?? 'center',
+                valign: 'middle',
+                border: {
+                  pt: 1,
+                  color: stripHash(el.borderColor, 'CBD5E1'),
+                },
               },
-              color: rIdx === 0 ? 'FFFFFF' : stripHash(el.textColor, '0F172A'),
-              bold: rIdx === 0,
-              fontSize: Math.round(el.fontSize * 0.75),
-              fontFace: 'Malgun Gothic',
-              align: 'center',
-              valign: 'middle',
-              border: {
-                pt: 1,
-                color: stripHash(el.borderColor, 'CBD5E1'),
-              },
-            },
-          })),
+            };
+          }),
         );
         pptSlide.addTable(tableRows, { x, y, w, h });
       }

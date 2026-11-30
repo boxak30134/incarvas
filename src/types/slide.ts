@@ -70,9 +70,21 @@ export interface ImageElement extends BaseElement {
   borderRadius?: number;
 }
 
+export interface TableCellStyle {
+  bg?: string;
+  color?: string;
+  fontSize?: number;
+  fontFamily?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  align?: TextAlign;
+}
+
 export interface TableElement extends BaseElement {
   type: 'table';
   rows: string[][];
+  cellStyles?: Record<string, TableCellStyle>;
   headerBg: string;
   cellBg: string;
   borderColor: string;
