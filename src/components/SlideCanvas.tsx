@@ -616,15 +616,18 @@ export const SlideCanvas: React.FC = () => {
     row: number;
     col: number;
   } | null>(null);
+  const [editingCellKey, setEditingCellKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (!selectedElement || selectedElement.type !== 'table') {
       setSelectedTableCell(null);
+      setEditingCellKey(null);
     } else if (
       selectedTableCell &&
       selectedTableCell.elementId !== selectedElement.id
     ) {
       setSelectedTableCell(null);
+      setEditingCellKey(null);
     }
   }, [selectedElement?.id, selectedElement?.type]);
 
@@ -1402,27 +1405,42 @@ export const SlideCanvas: React.FC = () => {
                                           el.id &&
                                         selectedTableCell.row === rIdx &&
                                         selectedTableCell.col === cIdx;
+                                      const cellKey = `${el.id}:${rIdx}:${cIdx}`;
+                                      const isCellEditing =
+                                        editingCellKey === cellKey;
 
                                       return (
                                         <td
                                           key={cIdx}
-                                          onPointerDown={(ev) => {
-                                            ev.stopPropagation();
+                                          onClick={(ev) => {
                                             if (
                                               ev.ctrlKey ||
                                               ev.metaKey ||
                                               ev.shiftKey
                                             ) {
-                                              ev.preventDefault();
-                                              toggleSelectedElementId(el.id);
                                               return;
                                             }
+                                            ev.stopPropagation();
+                                            setSelectedElementId(el.id);
+                                            if (isCellActive) {
+                                              setEditingCellKey(cellKey);
+                                            } else {
+                                              setSelectedTableCell({
+                                                elementId: el.id,
+                                                row: rIdx,
+                                                col: cIdx,
+                                              });
+                                            }
+                                          }}
+                                          onDoubleClick={(ev) => {
+                                            ev.stopPropagation();
                                             setSelectedElementId(el.id);
                                             setSelectedTableCell({
                                               elementId: el.id,
                                               row: rIdx,
                                               col: cIdx,
                                             });
+                                            setEditingCellKey(cellKey);
                                           }}
                                           style={{
                                             backgroundColor: cellBg,
@@ -1435,86 +1453,103 @@ export const SlideCanvas: React.FC = () => {
                                               : ''
                                           }`}
                                         >
-                                          <textarea
-                                            lang="ko"
-                                            inputMode="text"
-                                            autoCapitalize="off"
-                                            autoCorrect="off"
-                                            spellCheck={false}
-                                            rows={Math.max(
-                                              1,
-                                              cell.split('\n').length,
-                                            )}
-                                            value={cell}
-                                            onPointerDown={(ev) => {
-                                              ev.stopPropagation();
-                                              if (
-                                                ev.ctrlKey ||
-                                                ev.metaKey ||
-                                                ev.shiftKey
-                                              ) {
-                                                ev.preventDefault();
-                                                toggleSelectedElementId(el.id);
-                                                return;
+                                          {isCellEditing ? (
+                                            <textarea
+                                              autoFocus
+                                              lang="ko"
+                                              inputMode="text"
+                                              autoCapitalize="off"
+                                              autoCorrect="off"
+                                              spellCheck={false}
+                                              rows={Math.max(
+                                                1,
+                                                cell.split('\n').length,
+                                              )}
+                                              value={cell}
+                                              onPointerDown={(ev) =>
+                                                ev.stopPropagation()
                                               }
-                                              setSelectedElementId(el.id);
-                                              setSelectedTableCell({
-                                                elementId: el.id,
-                                                row: rIdx,
-                                                col: cIdx,
-                                              });
-                                            }}
-                                            onFocus={() => {
-                                              setSelectedElementId(el.id);
-                                              setSelectedTableCell({
-                                                elementId: el.id,
-                                                row: rIdx,
-                                                col: cIdx,
-                                              });
-                                            }}
-                                            onKeyDown={(ev) => {
-                                              if (isImeComposing(ev)) return;
-                                              if (
-                                                (ev.key === 'Enter' &&
-                                                  !ev.shiftKey) ||
-                                                ev.key === 'Escape'
-                                              ) {
-                                                ev.preventDefault();
-                                                ev.currentTarget.blur();
-                                              }
-                                            }}
-                                            onChange={(ev) => {
-                                              const nextRows = el.rows.map(
-                                                (r, ri) =>
-                                                  ri === rIdx
-                                                    ? r.map((c, ci) =>
-                                                        ci === cIdx
-                                                          ? ev.target.value
-                                                          : c,
-                                                      )
-                                                    : r,
-                                              );
-                                              updateElement(
-                                                el.id,
-                                                { rows: nextRows },
-                                                false,
-                                              );
-                                            }}
-                                            style={{
-                                              fontSize: cellFontSize,
-                                              fontFamily: cellFontFamily,
-                                              color: cellColor,
-                                              fontWeight: cellBold ? 700 : 400,
-                                              fontStyle: cellItalic
-                                                ? 'italic'
-                                                : 'normal',
-                                              textDecoration: cellUnderline
-                                                ? 'underline'
-                                                : 'none',
-                                              textAlign: cellAlign,
-                                            }}
-                                            className="w-full resize-none bg-transparent leading-snug outline-none"
-                                          />
+                                              onBlur={(ev) => {
+                                                if (
+                                                  ev.relatedTarget instanceof
+                                                    HTMLElement &&
+                                                  ev.relatedTarget.closest(
+                                                    '[data-text-toolbar="true"]',
+                                                  )
+                                                ) {
+                                                  return;
+                                                }
+                                                setEditingCellKey(null);
+                                              }}
+                                              onKeyDown={(ev) => {
+                                                if (isImeComposing(ev)) return;
+                                                if (
+                                                  (ev.key === 'Enter' &&
+                                                    !ev.shiftKey) ||
+                                                  ev.key === 'Escape'
+                                                ) {
+                                                  ev.preventDefault();
+                                                  setEditingCellKey(null);
+                                                }
+                                              }}
+                                              onChange={(ev) => {
+                                                const nextRows = el.rows.map(
+                                                  (r, ri) =>
+                                                    ri === rIdx
+                                                      ? r.map((c, ci) =>
+                                                          ci === cIdx
+                                                            ? ev.target.value
+                                                            : c,
+                                                        )
+                                                      : r,
+                                                );
+                                                updateElement(
+                                                  el.id,
+                                                  { rows: nextRows },
+                                                  false,
+                                                );
+                                              }}
+                                              style={{
+                                                fontSize: cellFontSize,
+                                                fontFamily: cellFontFamily,
+                                                color: cellColor,
+                                                fontWeight: cellBold
+                                                  ? 700
+                                                  : 400,
+                                                fontStyle: cellItalic
+                                                  ? 'italic'
+                                                  : 'normal',
+                                                textDecoration: cellUnderline
+                                                  ? 'underline'
+                                                  : 'none',
+                                                textAlign: cellAlign,
+                                              }}
+                                              className="w-full resize-none bg-transparent leading-snug outline-none"
+                                            />
+                                          ) : (
+                                            <div
+                                              style={{
+                                                fontSize: cellFontSize,
+                                                fontFamily: cellFontFamily,
+                                                color: cellColor,
+                                                fontWeight: cellBold
+                                                  ? 700
+                                                  : 400,
+                                                fontStyle: cellItalic
+                                                  ? 'italic'
+                                                  : 'normal',
+                                                textDecoration: cellUnderline
+                                                  ? 'underline'
+                                                  : 'none',
+                                                textAlign: cellAlign,
+                                                whiteSpace: 'pre-wrap',
+                                                wordBreak: 'break-word',
+                                              }}
+                                              className="w-full leading-snug select-none"
+                                            >
+                                              {cell || '\u00A0'}
+                                            </div>
+                                          )}
                                         </td>
                                       );
                                     })}
