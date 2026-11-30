@@ -10,6 +10,7 @@ import type {
   SlideElement,
 } from '../types/slide';
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types/slide';
+import { sanitizeSlideLayout } from '../utils/layoutSanitizer';
 import {
   isValidKeyFormat,
   loadSecret,
@@ -390,6 +391,7 @@ function buildSystemInstruction(
       `슬라이드 캔버스 크기는 가로 ${SLIDE_WIDTH}px × 세로 ${SLIDE_HEIGHT}px (16:9)입니다.`,
       ...scopeRules,
       '중요(내용 100% 보존 원칙): 기존 슬라이드의 모든 텍스트, 도형 내 텍스트, 표(table), 이미지(image)의 내용과 데이터를 절대 삭제·생략·축약하지 말고 모두 유지하세요. 기존 요소를 재디자인할 때는 가능한 한 원래의 `id`를 그대로 유지하세요.',
+      '중요(직교·행 정렬 원칙): 모든 선(`line`)은 기울기 없는 완전한 수평선(`h: 0`) 또는 수직선(`w: 0`) 직교 좌표를 사용하고, 나란히 배치되는 병렬 카드들은 동일한 Y좌표와 동일한 높이(`h`), 균등한 간격을 유지하세요.',
       '중요(텍스트 잘림 방지): 제목·본문 텍스트 요소는 `fontSize × 1.4 × 예상 줄 수 + padding × 2` 이상의 충분한 높이(`h`)를 지정해 글자가 아래로 잘리지 않게 하세요.',
       '반드시 순수 JSON 객체 하나만 반환하세요(마크다운 코드블록 밖 설명 금지). 스키마:',
       '{',
@@ -820,10 +822,15 @@ export function parseDesignPatchFromResponse(
         }
       : undefined;
 
+    const geometryAlignedElements =
+      sanitizedElements.length > 0
+        ? sanitizeSlideLayout(sanitizedElements)
+        : undefined;
+
     return {
       title: typeof parsed.title === 'string' ? parsed.title : undefined,
       background: isScoped ? undefined : normalizedBg,
-      elements: sanitizedElements.length > 0 ? sanitizedElements : undefined,
+      elements: geometryAlignedElements,
       explanation:
         typeof parsed.explanation === 'string' && parsed.explanation.trim()
           ? parsed.explanation.trim()
