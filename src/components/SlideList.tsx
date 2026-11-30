@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Copy, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useDeckStore } from '../store/useDeckStore';
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types/slide';
 import { isImeComposing } from '../utils/koreanIme';
@@ -12,9 +12,12 @@ export const SlideList: React.FC = () => {
   const duplicateSlide = useDeckStore((s) => s.duplicateSlide);
   const deleteSlide = useDeckStore((s) => s.deleteSlide);
   const updateSlideTitle = useDeckStore((s) => s.updateSlideTitle);
+  const reorderSlide = useDeckStore((s) => s.reorderSlide);
 
   const [editingSlideId, setEditingSlideId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -59,9 +62,35 @@ export const SlideList: React.FC = () => {
       <div className="flex-1 space-y-2.5 overflow-y-auto p-2.5">
         {slides.map((slide, idx) => {
           const isActive = slide.id === activeSlideId;
+          const isDragOver =
+            dragOverIndex === idx && dragIndex !== null && dragIndex !== idx;
           return (
             <div
               key={slide.id}
+              draggable={editingSlideId !== slide.id}
+              onDragStart={(e) => {
+                setDragIndex(idx);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', String(idx));
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                if (dragOverIndex !== idx) setDragOverIndex(idx);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const from = dragIndex;
+                setDragIndex(null);
+                setDragOverIndex(null);
+                if (from !== null && from !== idx) {
+                  reorderSlide(from, idx);
+                }
+              }}
+              onDragEnd={() => {
+                setDragIndex(null);
+                setDragOverIndex(null);
+              }}
               onClick={() => setActiveSlide(slide.id)}
               role="button"
               tabIndex={0}
@@ -72,10 +101,12 @@ export const SlideList: React.FC = () => {
                 }
               }}
               className={`group relative cursor-pointer rounded-xl border p-1.5 transition ${
-                isActive
-                  ? 'border-blue-600 bg-blue-50/70 ring-2 ring-blue-500/30'
-                  : 'border-slate-200 bg-slate-50 hover:border-slate-300'
-              }`}
+                isDragOver
+                  ? 'border-blue-600 bg-blue-100/60 ring-2 ring-blue-500'
+                  : isActive
+                    ? 'border-blue-600 bg-blue-50/70 ring-2 ring-blue-500/30'
+                    : 'border-slate-200 bg-slate-50 hover:border-slate-300'
+              } ${dragIndex === idx ? 'opacity-50' : ''}`}
             >
               <div className="mb-1 flex items-center justify-between gap-1 px-1">
                 {editingSlideId === slide.id ? (
@@ -114,6 +145,36 @@ export const SlideList: React.FC = () => {
                   </span>
                 )}
                 <div className="flex shrink-0 items-center gap-0.5">
+                  {slides.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        aria-label="슬라이드 위로 이동"
+                        title="위로 이동"
+                        disabled={idx === 0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          reorderSlide(idx, idx - 1);
+                        }}
+                        className="rounded p-1 text-slate-500 opacity-90 hover:bg-slate-200 hover:text-slate-800 disabled:opacity-25"
+                      >
+                        <ArrowUp className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="슬라이드 아래로 이동"
+                        title="아래로 이동"
+                        disabled={idx === slides.length - 1}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          reorderSlide(idx, idx + 1);
+                        }}
+                        className="rounded p-1 text-slate-500 opacity-90 hover:bg-slate-200 hover:text-slate-800 disabled:opacity-25"
+                      >
+                        <ArrowDown className="h-3 w-3" />
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     aria-label="슬라이드 이름 수정"

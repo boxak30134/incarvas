@@ -123,6 +123,7 @@ interface DeckState {
   addSlide: () => void;
   duplicateSlide: (slideId: string) => void;
   deleteSlide: (slideId: string) => void;
+  reorderSlide: (fromIndex: number, toIndex: number) => void;
 
   setActiveTool: (tool: EditorTool) => void;
   setPenColor: (color: string) => void;
@@ -396,6 +397,24 @@ export const useDeckStore = create<DeckState>()(
             selectedElementId: null,
             selectedElementIds: [],
           };
+        }),
+
+      reorderSlide: (fromIndex, toIndex) =>
+        set((state) => {
+          const total = state.deck.slides.length;
+          if (
+            fromIndex === toIndex ||
+            fromIndex < 0 ||
+            toIndex < 0 ||
+            fromIndex >= total ||
+            toIndex >= total
+          ) {
+            return state;
+          }
+          const slides = [...state.deck.slides];
+          const [moved] = slides.splice(fromIndex, 1);
+          slides.splice(toIndex, 0, moved);
+          return pushHistory(state, { ...state.deck, slides });
         }),
 
       setActiveTool: (tool) => set({ activeTool: tool }),
