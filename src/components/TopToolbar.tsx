@@ -140,9 +140,27 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
       onQuickAdd: () => addTextElement(),
     },
     {
+      id: 'rect',
+      label: '사각형',
+      icon: <Square className="h-4 w-4" />,
+      onQuickAdd: () => addShapeElement('rect'),
+    },
+    {
       id: 'roundedRect',
       label: '둥근 사각형',
-      icon: <Square className="h-4 w-4" />,
+      icon: (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-4 w-4"
+        >
+          <rect x="3" y="3" width="18" height="18" rx="5" ry="5" />
+        </svg>
+      ),
       onQuickAdd: () => addShapeElement('roundedRect'),
     },
     {
