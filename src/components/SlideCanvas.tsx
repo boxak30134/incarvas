@@ -25,6 +25,7 @@ import type {
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types/slide';
 import { focusWithoutScroll, isImeComposing } from '../utils/koreanIme';
 import { renderSlideToDataUrl } from '../utils/strokeRenderer';
+import { getTableColumnWidths, getTableRowHeights } from '../utils/tableLayout';
 import {
   getEffectiveRuns,
   getStyleAtSelection,
@@ -698,6 +699,69 @@ export const SlideCanvas: React.FC = () => {
     setEyedropperTarget(null);
   };
 
+  const tableSplitDragRef = useRef<{
+    elementId: string;
+    axis: 'col' | 'row';
+    index: number;
+    startClient: number;
+    origSizes: number[];
+    snapshot: DeckDocument;
+  } | null>(null);
+
+  const startTableDividerDrag = (
+    e: React.PointerEvent<HTMLDivElement>,
+    el: Extract<SlideElement, { type: 'table' }>,
+    axis: 'col' | 'row',
+    index: number,
+  ) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    tableSplitDragRef.current = {
+      elementId: el.id,
+      axis,
+      index,
+      startClient: axis === 'col' ? e.clientX : e.clientY,
+      origSizes:
+        axis === 'col' ? getTableColumnWidths(el) : getTableRowHeights(el),
+      snapshot: structuredClone(deck),
+    };
+  };
+
+  const moveTableDividerDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = tableSplitDragRef.current;
+    if (!st) return;
+    e.stopPropagation();
+    const minSize = st.axis === 'col' ? 32 : 24;
+    const rawDelta =
+      ((st.axis === 'col' ? e.clientX : e.clientY) - st.startClient) / scale;
+    const curA = st.origSizes[st.index];
+    const curB = st.origSizes[st.index + 1];
+    const clampedDelta = Math.max(
+      minSize - curA,
+      Math.min(curB - minSize, rawDelta),
+    );
+    const nextSizes = st.origSizes.map((v, idx) => {
+      if (idx === st.index) return curA + clampedDelta;
+      if (idx === st.index + 1) return curB - clampedDelta;
+      return v;
+    });
+    const total = nextSizes.reduce((acc, v) => acc + v, 0) || 1;
+    const ratios = nextSizes.map((v) => v / total);
+    updateElement(
+      st.elementId,
+      st.axis === 'col' ? { colWidths: ratios } : { rowHeights: ratios },
+      false,
+    );
+  };
+
+  const endTableDividerDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = tableSplitDragRef.current;
+    if (!st) return;
+    e.stopPropagation();
+    tableSplitDragRef.current = null;
+    commitSnapshotForUndo(st.snapshot);
+  };
+
   const updateSelectedTableCellStyle = (patch: Partial<TableCellStyle>) => {
     if (
       !selectedElement ||
@@ -746,12 +810,80 @@ export const SlideCanvas: React.FC = () => {
     const cellItalic = Boolean(cellStyle?.italic);
     const cellUnderline = Boolean(cellStyle?.underline);
     const cellAlign = cellStyle?.align ?? 'center';
+    const colWidths = getTableColumnWidths(selectedElement);
+    const rowHeights = getTableRowHeights(selectedElement);
+    const curColW = Math.round(colWidths[col] ?? 100);
+    const curRowH = Math.round(rowHeights[row] ?? 40);
+
+    const handleColWidthInput = (nextPx: number) => {
+      const safePx = Math.max(32, Math.min(SLIDE_WIDTH - selectedElement.x, nextPx));
+      const nextSizes = colWidths.map((v, i) => (i === col ? safePx : v));
+      const nextTotalW = Math.min(
+        SLIDE_WIDTH - selectedElement.x,
+        Math.max(60, nextSizes.reduce((a, b) => a + b, 0)),
+      );
+      const sum = nextSizes.reduce((a, b) => a + b, 0) || 1;
+      updateElement(
+        selectedElement.id,
+        {
+          w: Math.round(nextTotalW),
+          colWidths: nextSizes.map((v) => v / sum),
+        },
+        true,
+      );
+    };
+
+    const handleRowHeightInput = (nextPx: number) => {
+      const safePx = Math.max(24, Math.min(SLIDE_HEIGHT - selectedElement.y, nextPx));
+      const nextSizes = rowHeights.map((v, i) => (i === row ? safePx : v));
+      const nextTotalH = Math.min(
+        SLIDE_HEIGHT - selectedElement.y,
+        Math.max(40, nextSizes.reduce((a, b) => a + b, 0)),
+      );
+      const sum = nextSizes.reduce((a, b) => a + b, 0) || 1;
+      updateElement(
+        selectedElement.id,
+        {
+          h: Math.round(nextTotalH),
+          rowHeights: nextSizes.map((v) => v / sum),
+        },
+        true,
+      );
+    };
 
     return (
       <>
         <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200">
           셀 {row + 1}행 {col + 1}열
         </span>
+
+        <label className="flex items-center gap-1 text-slate-600">
+          열너비
+          <input
+            type="number"
+            min={32}
+            max={900}
+            value={curColW}
+            onChange={(e) =>
+              handleColWidthInput(Number(e.target.value) || 32)
+            }
+            className="w-13 rounded border border-slate-300 px-1 py-0.5 text-xs"
+          />
+        </label>
+
+        <label className="flex items-center gap-1 text-slate-600">
+          행높이
+          <input
+            type="number"
+            min={24}
+            max={500}
+            value={curRowH}
+            onChange={(e) =>
+              handleRowHeightInput(Number(e.target.value) || 24)
+            }
+            className="w-13 rounded border border-slate-300 px-1 py-0.5 text-xs"
+          />
+        </label>
 
         <select
           aria-label="셀 글자 폰트"
@@ -1175,118 +1307,202 @@ export const SlideCanvas: React.FC = () => {
                       />
                     )}
 
-                    {el.type === 'table' && (
-                      <table
-                        className="h-full w-full border-collapse table-fixed"
-                        style={{ fontSize: el.fontSize }}
-                      >
-                        <tbody>
-                          {el.rows.map((row, rIdx) => (
-                            <tr key={rIdx}>
-                              {row.map((cell, cIdx) => {
-                                const cs = el.cellStyles?.[`${rIdx}:${cIdx}`];
-                                const cellBg =
-                                  cs?.bg ??
-                                  (rIdx === 0 ? el.headerBg : el.cellBg);
-                                const cellColor =
-                                  cs?.color ??
-                                  (rIdx === 0 ? '#ffffff' : el.textColor);
-                                const cellFontSize = cs?.fontSize ?? el.fontSize;
-                                const cellFontFamily =
-                                  cs?.fontFamily ?? 'Pretendard, sans-serif';
-                                const cellBold =
-                                  cs?.bold !== undefined ? cs.bold : rIdx === 0;
-                                const cellItalic = Boolean(cs?.italic);
-                                const cellUnderline = Boolean(cs?.underline);
-                                const cellAlign = cs?.align ?? 'center';
-                                const isCellActive =
-                                  selectedTableCell?.elementId === el.id &&
-                                  selectedTableCell.row === rIdx &&
-                                  selectedTableCell.col === cIdx;
-
-                                return (
-                                  <td
+                    {el.type === 'table' &&
+                      (() => {
+                        const colWidths = getTableColumnWidths(el);
+                        const rowHeights = getTableRowHeights(el);
+                        let accX = 0;
+                        let accY = 0;
+                        return (
+                          <div className="relative h-full w-full">
+                            <table
+                              className="h-full w-full border-collapse table-fixed"
+                              style={{ fontSize: el.fontSize }}
+                            >
+                              <colgroup>
+                                {colWidths.map((cw, cIdx) => (
+                                  <col
                                     key={cIdx}
-                                    onPointerDown={(ev) => {
-                                      ev.stopPropagation();
-                                      setSelectedElementId(el.id);
-                                      setSelectedTableCell({
-                                        elementId: el.id,
-                                        row: rIdx,
-                                        col: cIdx,
-                                      });
-                                    }}
                                     style={{
-                                      backgroundColor: cellBg,
-                                      color: cellColor,
-                                      borderColor: el.borderColor,
+                                      width: `${(cw / Math.max(1, el.w)) * 100}%`,
                                     }}
-                                    className={`border p-1 ${
-                                      isCellActive
-                                        ? 'ring-2 ring-inset ring-blue-500'
-                                        : ''
-                                    }`}
+                                  />
+                                ))}
+                              </colgroup>
+                              <tbody>
+                                {el.rows.map((row, rIdx) => (
+                                  <tr
+                                    key={rIdx}
+                                    style={{
+                                      height: `${((rowHeights[rIdx] ?? el.h / Math.max(1, el.rows.length)) / Math.max(1, el.h)) * 100}%`,
+                                    }}
                                   >
-                                    <input
-                                      type="text"
-                                      lang="ko"
-                                      value={cell}
-                                      onPointerDown={(ev) => {
-                                        ev.stopPropagation();
-                                        setSelectedElementId(el.id);
-                                        setSelectedTableCell({
-                                          elementId: el.id,
-                                          row: rIdx,
-                                          col: cIdx,
-                                        });
-                                      }}
-                                      onFocus={() => {
-                                        setSelectedElementId(el.id);
-                                        setSelectedTableCell({
-                                          elementId: el.id,
-                                          row: rIdx,
-                                          col: cIdx,
-                                        });
-                                      }}
-                                      onChange={(ev) => {
-                                        const nextRows = el.rows.map((r, ri) =>
-                                          ri === rIdx
-                                            ? r.map((c, ci) =>
-                                                ci === cIdx
-                                                  ? ev.target.value
-                                                  : c,
-                                              )
-                                            : r,
-                                        );
-                                        updateElement(
-                                          el.id,
-                                          { rows: nextRows },
-                                          false,
-                                        );
-                                      }}
-                                      style={{
-                                        fontSize: cellFontSize,
-                                        fontFamily: cellFontFamily,
-                                        color: cellColor,
-                                        fontWeight: cellBold ? 700 : 400,
-                                        fontStyle: cellItalic
-                                          ? 'italic'
-                                          : 'normal',
-                                        textDecoration: cellUnderline
-                                          ? 'underline'
-                                          : 'none',
-                                        textAlign: cellAlign,
-                                      }}
-                                      className="w-full bg-transparent outline-none"
-                                    />
-                                  </td>
-                                );
-                              })}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
+                                    {row.map((cell, cIdx) => {
+                                      const cs =
+                                        el.cellStyles?.[`${rIdx}:${cIdx}`];
+                                      const cellBg =
+                                        cs?.bg ??
+                                        (rIdx === 0 ? el.headerBg : el.cellBg);
+                                      const cellColor =
+                                        cs?.color ??
+                                        (rIdx === 0 ? '#ffffff' : el.textColor);
+                                      const cellFontSize =
+                                        cs?.fontSize ?? el.fontSize;
+                                      const cellFontFamily =
+                                        cs?.fontFamily ??
+                                        'Pretendard, sans-serif';
+                                      const cellBold =
+                                        cs?.bold !== undefined
+                                          ? cs.bold
+                                          : rIdx === 0;
+                                      const cellItalic = Boolean(cs?.italic);
+                                      const cellUnderline = Boolean(
+                                        cs?.underline,
+                                      );
+                                      const cellAlign = cs?.align ?? 'center';
+                                      const isCellActive =
+                                        selectedTableCell?.elementId ===
+                                          el.id &&
+                                        selectedTableCell.row === rIdx &&
+                                        selectedTableCell.col === cIdx;
+
+                                      return (
+                                        <td
+                                          key={cIdx}
+                                          onPointerDown={(ev) => {
+                                            ev.stopPropagation();
+                                            setSelectedElementId(el.id);
+                                            setSelectedTableCell({
+                                              elementId: el.id,
+                                              row: rIdx,
+                                              col: cIdx,
+                                            });
+                                          }}
+                                          style={{
+                                            backgroundColor: cellBg,
+                                            color: cellColor,
+                                            borderColor: el.borderColor,
+                                          }}
+                                          className={`border p-1 ${
+                                            isCellActive
+                                              ? 'ring-2 ring-inset ring-blue-500'
+                                              : ''
+                                          }`}
+                                        >
+                                          <input
+                                            type="text"
+                                            lang="ko"
+                                            value={cell}
+                                            onPointerDown={(ev) => {
+                                              ev.stopPropagation();
+                                              setSelectedElementId(el.id);
+                                              setSelectedTableCell({
+                                                elementId: el.id,
+                                                row: rIdx,
+                                                col: cIdx,
+                                              });
+                                            }}
+                                            onFocus={() => {
+                                              setSelectedElementId(el.id);
+                                              setSelectedTableCell({
+                                                elementId: el.id,
+                                                row: rIdx,
+                                                col: cIdx,
+                                              });
+                                            }}
+                                            onChange={(ev) => {
+                                              const nextRows = el.rows.map(
+                                                (r, ri) =>
+                                                  ri === rIdx
+                                                    ? r.map((c, ci) =>
+                                                        ci === cIdx
+                                                          ? ev.target.value
+                                                          : c,
+                                                      )
+                                                    : r,
+                                              );
+                                              updateElement(
+                                                el.id,
+                                                { rows: nextRows },
+                                                false,
+                                              );
+                                            }}
+                                            style={{
+                                              fontSize: cellFontSize,
+                                              fontFamily: cellFontFamily,
+                                              color: cellColor,
+                                              fontWeight: cellBold ? 700 : 400,
+                                              fontStyle: cellItalic
+                                                ? 'italic'
+                                                : 'normal',
+                                              textDecoration: cellUnderline
+                                                ? 'underline'
+                                                : 'none',
+                                              textAlign: cellAlign,
+                                            }}
+                                            className="w-full bg-transparent outline-none"
+                                          />
+                                        </td>
+                                      );
+                                    })}
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+
+                            {isSelected &&
+                              selectedElementIds.length === 1 &&
+                              activeTool === 'select' && (
+                                <>
+                                  {colWidths.slice(0, -1).map((cw, cIdx) => {
+                                    accX += cw;
+                                    return (
+                                      <div
+                                        key={`col-split-${cIdx}`}
+                                        title="드래그하여 열 너비 조절"
+                                        onPointerDown={(ev) =>
+                                          startTableDividerDrag(
+                                            ev,
+                                            el,
+                                            'col',
+                                            cIdx,
+                                          )
+                                        }
+                                        onPointerMove={moveTableDividerDrag}
+                                        onPointerUp={endTableDividerDrag}
+                                        onPointerCancel={endTableDividerDrag}
+                                        style={{ left: accX - 3 }}
+                                        className="absolute top-0 bottom-0 z-10 w-1.5 cursor-col-resize hover:bg-blue-500/40"
+                                      />
+                                    );
+                                  })}
+                                  {rowHeights.slice(0, -1).map((rh, rIdx) => {
+                                    accY += rh;
+                                    return (
+                                      <div
+                                        key={`row-split-${rIdx}`}
+                                        title="드래그하여 행 높이 조절"
+                                        onPointerDown={(ev) =>
+                                          startTableDividerDrag(
+                                            ev,
+                                            el,
+                                            'row',
+                                            rIdx,
+                                          )
+                                        }
+                                        onPointerMove={moveTableDividerDrag}
+                                        onPointerUp={endTableDividerDrag}
+                                        onPointerCancel={endTableDividerDrag}
+                                        style={{ top: accY - 3 }}
+                                        className="absolute right-0 left-0 z-10 h-1.5 cursor-row-resize hover:bg-blue-500/40"
+                                      />
+                                    );
+                                  })}
+                                </>
+                              )}
+                          </div>
+                        );
+                      })()}
 
                     {isSelected &&
                       selectedElementIds.length === 1 &&

@@ -5,6 +5,7 @@ import type {
   SlideElement,
 } from '../types/slide';
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types/slide';
+import { getTableColumnWidths, getTableRowHeights } from './tableLayout';
 
 function smoothStep(t: number): number {
   const clamped = Math.max(0, Math.min(1, t));
@@ -300,13 +301,15 @@ async function drawElementToCanvas(
       ctx.drawImage(img, el.x, el.y, el.w, el.h);
     }
   } else if (el.type === 'table') {
-    const rowCount = el.rows.length;
-    const colCount = Math.max(1, el.rows[0]?.length ?? 1);
-    const cellW = el.w / colCount;
-    const cellH = el.h / Math.max(1, rowCount);
+    const colWidths = getTableColumnWidths(el);
+    const rowHeights = getTableRowHeights(el);
 
+    let cy = el.y;
     el.rows.forEach((row, rIdx) => {
+      const cellH = rowHeights[rIdx] ?? el.h / Math.max(1, el.rows.length);
+      let cx = el.x;
       row.forEach((cell, cIdx) => {
+        const cellW = colWidths[cIdx] ?? el.w / Math.max(1, row.length);
         const cs = el.cellStyles?.[`${rIdx}:${cIdx}`];
         const cellBg = cs?.bg ?? (rIdx === 0 ? el.headerBg : el.cellBg);
         const cellColor =
@@ -317,8 +320,6 @@ async function drawElementToCanvas(
         const cellItalic = cs?.italic ? 'italic ' : '';
         const cellAlign = cs?.align ?? 'center';
 
-        const cx = el.x + cIdx * cellW;
-        const cy = el.y + rIdx * cellH;
         ctx.fillStyle = cellBg;
         ctx.fillRect(cx, cy, cellW, cellH);
         ctx.strokeStyle = el.borderColor;
@@ -339,9 +340,11 @@ async function drawElementToCanvas(
           cell.slice(0, 24),
           textX,
           cy + cellH / 2,
-          cellW - 10,
+          Math.max(8, cellW - 10),
         );
+        cx += cellW;
       });
+      cy += cellH;
     });
   }
 
