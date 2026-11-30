@@ -17,6 +17,10 @@ import type {
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types/slide';
 import { applyStyleToRange } from '../utils/textRuns';
 import {
+  applyThemeToTargetSlide,
+  extractThemeFromSlide,
+} from '../utils/batchDesign';
+import {
   loadDeckFromIndexedDb,
   saveDeckToIndexedDb,
 } from '../services/cryptoStorage';
@@ -180,6 +184,15 @@ interface DeckState {
       elements?: SlideElement[];
     },
     targetElementIds?: string[],
+  ) => void;
+  applyBatchAiDesignPatch: (
+    patch: {
+      title?: string;
+      background?: Partial<SlideBackground>;
+      elements?: SlideElement[];
+    },
+    sourceSlideId: string,
+    targetSlideIds: string[],
   ) => void;
 
   undo: () => void;
@@ -957,6 +970,47 @@ export const useDeckStore = create<DeckState>()(
             ...pushHistory(state, { ...state.deck, slides }),
             selectedElementIds: nextSelectedIds,
             selectedElementId: nextSelectedIds[0] ?? null,
+          };
+        }),
+
+      applyBatchAiDesignPatch: (patch, sourceSlideId, targetSlideIds) =>
+        set((state) => {
+          const targetSet = new Set(targetSlideIds);
+          const sourceOrig = state.deck.slides.find(
+            (s) => s.id === sourceSlideId,
+          );
+          if (!sourceOrig || targetSet.size === 0) return state;
+
+          const nextBg: SlideBackground = patch.background
+            ? {
+                color:
+                  patch.background.color ||
+                  sourceOrig.background.color ||
+                  '#ffffff',
+                gradient: patch.background.gradient || undefined,
+                pattern: patch.background.pattern ?? 'none',
+              }
+            : sourceOrig.background;
+
+          const patchedSource: Slide = {
+            ...sourceOrig,
+            title: patch.title ?? sourceOrig.title,
+            background: nextBg,
+            elements: patch.elements ?? sourceOrig.elements,
+          };
+
+          const theme = extractThemeFromSlide(patchedSource);
+
+          const slides = state.deck.slides.map((s) => {
+            if (!targetSet.has(s.id)) return s;
+            if (s.id === sourceSlideId) return patchedSource;
+            return applyThemeToTargetSlide(s, theme, makeId);
+          });
+
+          return {
+            ...pushHistory(state, { ...state.deck, slides }),
+            selectedElementIds: [],
+            selectedElementId: null,
           };
         }),
 
