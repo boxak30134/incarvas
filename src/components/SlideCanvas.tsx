@@ -220,9 +220,10 @@ export const SlideCanvas: React.FC = () => {
     if (activeTool === 'select') {
       e.currentTarget.setPointerCapture(e.pointerId);
       marqueePointerIdRef.current = e.pointerId;
-      const baseIds = e.shiftKey ? selectedElementIds : [];
+      const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+      const baseIds = additive ? selectedElementIds : [];
       marqueeBaseIdsRef.current = baseIds;
-      if (!e.shiftKey) {
+      if (!additive) {
         setSelectedElementIds([]);
       }
       setMarquee({ startX: rawX, startY: rawY, curX: rawX, curY: rawY });
@@ -277,7 +278,7 @@ export const SlideCanvas: React.FC = () => {
     if (activeTool !== 'select' || editingId === el.id) return;
     e.stopPropagation();
 
-    if (e.shiftKey && mode === 'move') {
+    if ((e.shiftKey || e.ctrlKey || e.metaKey) && mode === 'move') {
       toggleSelectedElementId(el.id);
       return;
     }
@@ -1216,7 +1217,7 @@ export const SlideCanvas: React.FC = () => {
         ) : (
           <div className="flex w-full items-center justify-between gap-2">
             <span className="text-slate-500">
-              마우스·S-Pen 드래그(또는 Shift+클릭)로 여러 요소를 선택해 서식 변경·복사·AI 디자인을 적용할 수 있습니다.
+              마우스·S-Pen 드래그(또는 Ctrl/Shift+클릭)로 여러 요소를 선택해 서식 변경·복사·AI 디자인을 적용할 수 있습니다.
             </span>
             {clipboardElements.length > 0 && (
               <button
@@ -1407,6 +1408,15 @@ export const SlideCanvas: React.FC = () => {
                                           key={cIdx}
                                           onPointerDown={(ev) => {
                                             ev.stopPropagation();
+                                            if (
+                                              ev.ctrlKey ||
+                                              ev.metaKey ||
+                                              ev.shiftKey
+                                            ) {
+                                              ev.preventDefault();
+                                              toggleSelectedElementId(el.id);
+                                              return;
+                                            }
                                             setSelectedElementId(el.id);
                                             setSelectedTableCell({
                                               elementId: el.id,
@@ -1438,6 +1448,15 @@ export const SlideCanvas: React.FC = () => {
                                             value={cell}
                                             onPointerDown={(ev) => {
                                               ev.stopPropagation();
+                                              if (
+                                                ev.ctrlKey ||
+                                                ev.metaKey ||
+                                                ev.shiftKey
+                                              ) {
+                                                ev.preventDefault();
+                                                toggleSelectedElementId(el.id);
+                                                return;
+                                              }
                                               setSelectedElementId(el.id);
                                               setSelectedTableCell({
                                                 elementId: el.id,
