@@ -8,9 +8,12 @@ import {
 } from '../utils/strokeRenderer';
 import { getEffectiveRuns } from '../utils/textRuns';
 import { getTableColumnWidths, getTableRowHeights } from '../utils/tableLayout';
+import { sanitizeSlideLayout } from '../utils/layoutSanitizer';
 
 const PPTX_WIDTH_IN = 10;
 const PPTX_HEIGHT_IN = 5.625;
+const KOREAN_PPTX_FONT = 'Malgun Gothic';
+const KOREAN_PPTX_LANG = 'ko-KR';
 
 function toInchX(px: number): number {
   return Number(((px / SLIDE_WIDTH) * PPTX_WIDTH_IN).toFixed(3));
@@ -18,12 +21,6 @@ function toInchX(px: number): number {
 
 function toInchY(px: number): number {
   return Number(((px / SLIDE_HEIGHT) * PPTX_HEIGHT_IN).toFixed(3));
-}
-
-function extractPrimaryFontFace(fontFamily?: string): string {
-  if (!fontFamily) return 'Malgun Gothic';
-  const first = fontFamily.split(',')[0]?.replace(/['"]/g, '').trim();
-  return first || 'Malgun Gothic';
 }
 
 function stripHash(hex: string | undefined, fallback = 'FFFFFF'): string {
@@ -78,13 +75,16 @@ export async function exportDeckToPptx(
       color: stripHash(slideData.background.color, 'FFFFFF'),
     };
 
-    const sorted = [...slideData.elements].sort((a, b) => a.zIndex - b.zIndex);
+    const sorted = [...sanitizeSlideLayout(slideData.elements)].sort(
+      (a, b) => a.zIndex - b.zIndex,
+    );
 
     for (const el of sorted) {
       const x = toInchX(el.x);
       const y = toInchY(el.y);
-      const w = Math.max(0.2, toInchX(el.w));
-      const h = Math.max(0.15, toInchY(el.h));
+      const isLine = el.type === 'shape' && el.shapeKind === 'line';
+      const w = isLine ? toInchX(el.w) : Math.max(0.2, toInchX(el.w));
+      const h = isLine ? toInchY(el.h) : Math.max(0.15, toInchY(el.h));
 
       if (el.type === 'shape') {
         pptSlide.addShape(mapShapeKind(el.shapeKind, pres), {
@@ -106,7 +106,8 @@ export async function exportDeckToPptx(
                   options: {
                     fontSize: Math.round((r.fontSize ?? el.fontSize ?? 16) * 0.75),
                     color: stripHash(r.color ?? el.textColor, '0F172A'),
-                    fontFace: extractPrimaryFontFace(r.fontFamily ?? el.fontFamily),
+                    fontFace: KOREAN_PPTX_FONT,
+                    lang: KOREAN_PPTX_LANG,
                     bold: r.bold ?? el.bold ?? true,
                     italic: Boolean(r.italic),
                     underline: r.underline
@@ -122,7 +123,8 @@ export async function exportDeckToPptx(
             h,
             fontSize: Math.round((el.fontSize ?? 16) * 0.75),
             color: stripHash(el.textColor, '0F172A'),
-            fontFace: extractPrimaryFontFace(el.fontFamily),
+            fontFace: KOREAN_PPTX_FONT,
+            lang: KOREAN_PPTX_LANG,
             bold: el.bold ?? true,
             italic: Boolean(el.italic),
             underline: el.underline ? { style: 'sng' } : undefined,
@@ -138,7 +140,8 @@ export async function exportDeckToPptx(
                 options: {
                   fontSize: Math.round((r.fontSize ?? el.fontSize) * 0.75),
                   color: stripHash(r.color ?? el.color, '0F172A'),
-                  fontFace: extractPrimaryFontFace(r.fontFamily ?? el.fontFamily),
+                  fontFace: KOREAN_PPTX_FONT,
+                  lang: KOREAN_PPTX_LANG,
                   bold: Boolean(r.bold),
                   italic: Boolean(r.italic),
                   underline: r.underline
@@ -154,7 +157,8 @@ export async function exportDeckToPptx(
           h,
           fontSize: Math.round(el.fontSize * 0.75),
           color: stripHash(el.color, '0F172A'),
-          fontFace: extractPrimaryFontFace(el.fontFamily),
+          fontFace: KOREAN_PPTX_FONT,
+          lang: KOREAN_PPTX_LANG,
           bold: Boolean(el.bold),
           italic: Boolean(el.italic),
           underline: el.underline ? { style: 'sng' } : undefined,
@@ -192,7 +196,8 @@ export async function exportDeckToPptx(
                 italic: Boolean(cs?.italic),
                 underline: cs?.underline ? { style: 'sng' as const } : undefined,
                 fontSize: Math.round(cellFontSize * 0.75),
-                fontFace: extractPrimaryFontFace(cs?.fontFamily),
+                fontFace: KOREAN_PPTX_FONT,
+                lang: KOREAN_PPTX_LANG,
                 align: cs?.align ?? 'center',
                 valign: 'middle',
                 border: {
