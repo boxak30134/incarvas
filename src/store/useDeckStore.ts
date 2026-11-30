@@ -12,8 +12,10 @@ import type {
   SlideBackground,
   SlideElement,
   TextAlign,
+  TextRun,
 } from '../types/slide';
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types/slide';
+import { applyStyleToRange } from '../utils/textRuns';
 import {
   loadDeckFromIndexedDb,
   saveDeckToIndexedDb,
@@ -144,6 +146,12 @@ interface DeckState {
     underline?: boolean;
     align?: TextAlign;
   }) => void;
+  updateTextRangeStyle: (
+    elementId: string,
+    start: number,
+    end: number,
+    style: Partial<Omit<TextRun, 'text'>>,
+  ) => void;
 
   addTextElement: (x?: number, y?: number) => void;
   addShapeElement: (shapeKind: ShapeKind, x?: number, y?: number) => void;
@@ -509,6 +517,29 @@ export const useDeckStore = create<DeckState>()(
               elements: s.elements.map((el) => {
                 if (!idSet.has(el.id)) return el;
                 if (el.type === 'text') {
+                  const nextRuns = el.textRuns
+                    ? el.textRuns.map((run) => ({
+                        ...run,
+                        ...(style.fontFamily !== undefined
+                          ? { fontFamily: style.fontFamily }
+                          : {}),
+                        ...(style.fontSize !== undefined
+                          ? { fontSize: style.fontSize }
+                          : {}),
+                        ...(style.color !== undefined
+                          ? { color: style.color }
+                          : {}),
+                        ...(style.bold !== undefined
+                          ? { bold: style.bold }
+                          : {}),
+                        ...(style.italic !== undefined
+                          ? { italic: style.italic }
+                          : {}),
+                        ...(style.underline !== undefined
+                          ? { underline: style.underline }
+                          : {}),
+                      }))
+                    : undefined;
                   return {
                     ...el,
                     ...(style.fontFamily !== undefined
@@ -526,9 +557,33 @@ export const useDeckStore = create<DeckState>()(
                       ? { underline: style.underline }
                       : {}),
                     ...(style.align !== undefined ? { align: style.align } : {}),
+                    ...(nextRuns ? { textRuns: nextRuns } : {}),
                   };
                 }
                 if (el.type === 'shape') {
+                  const nextRuns = el.textRuns
+                    ? el.textRuns.map((run) => ({
+                        ...run,
+                        ...(style.fontFamily !== undefined
+                          ? { fontFamily: style.fontFamily }
+                          : {}),
+                        ...(style.fontSize !== undefined
+                          ? { fontSize: style.fontSize }
+                          : {}),
+                        ...(style.color !== undefined
+                          ? { color: style.color }
+                          : {}),
+                        ...(style.bold !== undefined
+                          ? { bold: style.bold }
+                          : {}),
+                        ...(style.italic !== undefined
+                          ? { italic: style.italic }
+                          : {}),
+                        ...(style.underline !== undefined
+                          ? { underline: style.underline }
+                          : {}),
+                      }))
+                    : undefined;
                   return {
                     ...el,
                     ...(style.fontFamily !== undefined
@@ -547,9 +602,30 @@ export const useDeckStore = create<DeckState>()(
                     ...(style.underline !== undefined
                       ? { underline: style.underline }
                       : {}),
+                    ...(nextRuns ? { textRuns: nextRuns } : {}),
                   };
                 }
                 return el;
+              }),
+            };
+          });
+          return pushHistory(state, { ...state.deck, slides });
+        }),
+
+      updateTextRangeStyle: (elementId, start, end, style) =>
+        set((state) => {
+          if (start >= end) return state;
+          const slides = state.deck.slides.map((s) => {
+            if (s.id !== state.activeSlideId) return s;
+            return {
+              ...s,
+              elements: s.elements.map((el) => {
+                if (el.id !== elementId) return el;
+                if (el.type !== 'text' && el.type !== 'shape') return el;
+                return {
+                  ...el,
+                  textRuns: applyStyleToRange(el, start, end, style),
+                };
               }),
             };
           });

@@ -21,9 +21,20 @@ export interface BaseElement {
   opacity?: number;
 }
 
+export interface TextRun {
+  text: string;
+  fontSize?: number;
+  fontFamily?: string;
+  color?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+}
+
 export interface TextElement extends BaseElement {
   type: 'text';
   text: string;
+  textRuns?: TextRun[];
   fontSize: number;
   fontFamily: string;
   color: string;
@@ -43,6 +54,7 @@ export interface ShapeElement extends BaseElement {
   stroke: string;
   strokeWidth: number;
   text?: string;
+  textRuns?: TextRun[];
   textColor?: string;
   fontSize?: number;
   fontFamily?: string;

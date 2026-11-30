@@ -6,6 +6,7 @@ import {
   renderInkLayerToDataUrl,
   renderSlideToDataUrl,
 } from '../utils/strokeRenderer';
+import { getEffectiveRuns } from '../utils/textRuns';
 
 const PPTX_WIDTH_IN = 10;
 const PPTX_HEIGHT_IN = 5.625;
@@ -97,7 +98,23 @@ export async function exportDeckToPptx(
           },
         });
         if (el.text?.trim()) {
-          pptSlide.addText(el.text, {
+          const content =
+            el.textRuns && el.textRuns.length > 0
+              ? getEffectiveRuns(el).map((r) => ({
+                  text: r.text,
+                  options: {
+                    fontSize: Math.round((r.fontSize ?? el.fontSize ?? 16) * 0.75),
+                    color: stripHash(r.color ?? el.textColor, '0F172A'),
+                    fontFace: extractPrimaryFontFace(r.fontFamily ?? el.fontFamily),
+                    bold: r.bold ?? el.bold ?? true,
+                    italic: Boolean(r.italic),
+                    underline: r.underline
+                      ? { style: 'sng' as const }
+                      : undefined,
+                  },
+                }))
+              : el.text;
+          pptSlide.addText(content, {
             x,
             y,
             w,
@@ -113,7 +130,23 @@ export async function exportDeckToPptx(
           });
         }
       } else if (el.type === 'text') {
-        pptSlide.addText(el.text || ' ', {
+        const content =
+          el.textRuns && el.textRuns.length > 0
+            ? getEffectiveRuns(el).map((r) => ({
+                text: r.text,
+                options: {
+                  fontSize: Math.round((r.fontSize ?? el.fontSize) * 0.75),
+                  color: stripHash(r.color ?? el.color, '0F172A'),
+                  fontFace: extractPrimaryFontFace(r.fontFamily ?? el.fontFamily),
+                  bold: Boolean(r.bold),
+                  italic: Boolean(r.italic),
+                  underline: r.underline
+                    ? { style: 'sng' as const }
+                    : undefined,
+                },
+              }))
+            : el.text || ' ';
+        pptSlide.addText(content, {
           x,
           y,
           w,
