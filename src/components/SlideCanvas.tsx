@@ -18,6 +18,7 @@ import type {
   DeckDocument,
   ShapeElement,
   SlideElement,
+  TableCellStyle,
   TextElement,
   TextRun,
 } from '../types/slide';
@@ -572,13 +573,40 @@ export const SlideCanvas: React.FC = () => {
     );
   };
 
+  const [selectedTableCell, setSelectedTableCell] = useState<{
+    elementId: string;
+    row: number;
+    col: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!selectedElement || selectedElement.type !== 'table') {
+      setSelectedTableCell(null);
+    } else if (
+      selectedTableCell &&
+      selectedTableCell.elementId !== selectedElement.id
+    ) {
+      setSelectedTableCell(null);
+    }
+  }, [selectedElement?.id, selectedElement?.type]);
+
   const [eyedropperTarget, setEyedropperTarget] = useState<
-    'textColor' | 'shapeFill' | 'shapeStroke' | null
+    | 'textColor'
+    | 'shapeFill'
+    | 'shapeStroke'
+    | 'tableCellBg'
+    | 'tableCellColor'
+    | null
   >(null);
   const eyedropperCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const startCanvasEyedropper = async (
-    target: 'textColor' | 'shapeFill' | 'shapeStroke',
+    target:
+      | 'textColor'
+      | 'shapeFill'
+      | 'shapeStroke'
+      | 'tableCellBg'
+      | 'tableCellColor',
   ) => {
     setEyedropperTarget(target);
     try {
@@ -641,10 +669,212 @@ export const SlideCanvas: React.FC = () => {
         updateElement(selectedElement.id, { fill: hex }, true);
       } else if (eyedropperTarget === 'shapeStroke' && selectedElement) {
         updateElement(selectedElement.id, { stroke: hex }, true);
+      } else if (
+        (eyedropperTarget === 'tableCellBg' ||
+          eyedropperTarget === 'tableCellColor') &&
+        selectedElement?.type === 'table' &&
+        selectedTableCell?.elementId === selectedElement.id
+      ) {
+        const key = `${selectedTableCell.row}:${selectedTableCell.col}`;
+        const prev = selectedElement.cellStyles?.[key] ?? {};
+        updateElement(
+          selectedElement.id,
+          {
+            cellStyles: {
+              ...(selectedElement.cellStyles ?? {}),
+              [key]: {
+                ...prev,
+                ...(eyedropperTarget === 'tableCellBg'
+                  ? { bg: hex }
+                  : { color: hex }),
+              },
+            },
+          },
+          true,
+        );
       }
       addRecentColor(hex);
     }
     setEyedropperTarget(null);
+  };
+
+  const updateSelectedTableCellStyle = (patch: Partial<TableCellStyle>) => {
+    if (
+      !selectedElement ||
+      selectedElement.type !== 'table' ||
+      !selectedTableCell ||
+      selectedTableCell.elementId !== selectedElement.id
+    ) {
+      return;
+    }
+    const key = `${selectedTableCell.row}:${selectedTableCell.col}`;
+    const prev = selectedElement.cellStyles?.[key] ?? {};
+    updateElement(
+      selectedElement.id,
+      {
+        cellStyles: {
+          ...(selectedElement.cellStyles ?? {}),
+          [key]: { ...prev, ...patch },
+        },
+      },
+      true,
+    );
+  };
+
+  const renderTableCellStyleControls = () => {
+    if (!selectedElement || selectedElement.type !== 'table') return null;
+    const hasCell =
+      selectedTableCell && selectedTableCell.elementId === selectedElement.id;
+    if (!hasCell) {
+      return (
+        <span className="text-slate-500">
+          셀을 클릭하면 셀별 배경색·폰트색·폰트 스타일을 설정할 수 있습니다.
+        </span>
+      );
+    }
+    const { row, col } = selectedTableCell;
+    const cellStyle = selectedElement.cellStyles?.[`${row}:${col}`];
+    const cellBg =
+      cellStyle?.bg ??
+      (row === 0 ? selectedElement.headerBg : selectedElement.cellBg);
+    const cellColor =
+      cellStyle?.color ?? (row === 0 ? '#ffffff' : selectedElement.textColor);
+    const cellFontFamily = cellStyle?.fontFamily ?? 'Pretendard, sans-serif';
+    const cellFontSize = cellStyle?.fontSize ?? selectedElement.fontSize;
+    const cellBold =
+      cellStyle?.bold !== undefined ? cellStyle.bold : row === 0;
+    const cellItalic = Boolean(cellStyle?.italic);
+    const cellUnderline = Boolean(cellStyle?.underline);
+    const cellAlign = cellStyle?.align ?? 'center';
+
+    return (
+      <>
+        <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200">
+          셀 {row + 1}행 {col + 1}열
+        </span>
+
+        <select
+          aria-label="셀 글자 폰트"
+          value={
+            FONT_OPTIONS.some((f) => f.value === cellFontFamily)
+              ? cellFontFamily
+              : 'Pretendard, sans-serif'
+          }
+          onChange={(e) =>
+            updateSelectedTableCellStyle({ fontFamily: e.target.value })
+          }
+          className="max-w-32 rounded border border-slate-300 bg-white px-1.5 py-1 text-xs text-slate-700 outline-none focus:border-blue-500"
+        >
+          {FONT_OPTIONS.map((f) => (
+            <option key={f.value} value={f.value}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+
+        <label className="flex items-center gap-1 text-slate-600">
+          크기
+          <input
+            type="number"
+            min={10}
+            max={48}
+            value={cellFontSize}
+            onChange={(e) =>
+              updateSelectedTableCellStyle({
+                fontSize: Number(e.target.value) || 14,
+              })
+            }
+            className="w-13 rounded border border-slate-300 px-1.5 py-0.5 text-xs"
+          />
+        </label>
+
+        <ColorPickerControl
+          label="폰트색"
+          value={cellColor}
+          onChange={(hex) => updateSelectedTableCellStyle({ color: hex })}
+          onStartCanvasEyedropper={() =>
+            void startCanvasEyedropper('tableCellColor')
+          }
+          isEyedropperActive={eyedropperTarget === 'tableCellColor'}
+        />
+
+        <ColorPickerControl
+          label="셀 배경"
+          value={cellBg}
+          onChange={(hex) => updateSelectedTableCellStyle({ bg: hex })}
+          onStartCanvasEyedropper={() =>
+            void startCanvasEyedropper('tableCellBg')
+          }
+          isEyedropperActive={eyedropperTarget === 'tableCellBg'}
+        />
+
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            title="진하기 (Bold)"
+            onClick={() => updateSelectedTableCellStyle({ bold: !cellBold })}
+            className={`rounded border px-1.5 py-1 ${
+              cellBold
+                ? 'border-blue-600 bg-blue-50 text-blue-700'
+                : 'border-slate-300 text-slate-700'
+            }`}
+          >
+            <Bold className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="기울기 (Italic)"
+            onClick={() =>
+              updateSelectedTableCellStyle({ italic: !cellItalic })
+            }
+            className={`rounded border px-1.5 py-1 ${
+              cellItalic
+                ? 'border-blue-600 bg-blue-50 text-blue-700'
+                : 'border-slate-300 text-slate-700'
+            }`}
+          >
+            <Italic className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="밑줄 (Underline)"
+            onClick={() =>
+              updateSelectedTableCellStyle({ underline: !cellUnderline })
+            }
+            className={`rounded border px-1.5 py-1 ${
+              cellUnderline
+                ? 'border-blue-600 bg-blue-50 text-blue-700'
+                : 'border-slate-300 text-slate-700'
+            }`}
+          >
+            <Underline className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="flex overflow-hidden rounded border border-slate-300">
+          {(['left', 'center', 'right'] as const).map((al) => (
+            <button
+              key={al}
+              type="button"
+              onClick={() => updateSelectedTableCellStyle({ align: al })}
+              className={`p-1 ${
+                cellAlign === al
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-white text-slate-600'
+              }`}
+            >
+              {al === 'left' ? (
+                <AlignLeft className="h-3.5 w-3.5" />
+              ) : al === 'center' ? (
+                <AlignCenter className="h-3.5 w-3.5" />
+              ) : (
+                <AlignRight className="h-3.5 w-3.5" />
+              )}
+            </button>
+          ))}
+        </div>
+      </>
+    );
   };
 
   const renderLayerOrderControls = () => (
@@ -683,6 +913,7 @@ export const SlideCanvas: React.FC = () => {
               선택 {selectedElementIds.length}개
             </span>
             {renderTextStyleControls()}
+            {renderTableCellStyleControls()}
             <div className="ml-auto flex flex-wrap items-center gap-1.5">
               {renderLayerOrderControls()}
               <button
@@ -744,6 +975,7 @@ export const SlideCanvas: React.FC = () => {
             </span>
 
             {renderTextStyleControls()}
+            {renderTableCellStyleControls()}
 
             {selectedElement.type === 'shape' && (
               <>
@@ -951,41 +1183,105 @@ export const SlideCanvas: React.FC = () => {
                         <tbody>
                           {el.rows.map((row, rIdx) => (
                             <tr key={rIdx}>
-                              {row.map((cell, cIdx) => (
-                                <td
-                                  key={cIdx}
-                                  style={{
-                                    backgroundColor:
-                                      rIdx === 0 ? el.headerBg : el.cellBg,
-                                    color:
-                                      rIdx === 0 ? '#ffffff' : el.textColor,
-                                    borderColor: el.borderColor,
-                                  }}
-                                  className="border p-1 text-center"
-                                >
-                                  <input
-                                    type="text"
-                                    lang="ko"
-                                    value={cell}
-                                    onPointerDown={(ev) => ev.stopPropagation()}
-                                    onChange={(ev) => {
-                                      const nextRows = el.rows.map((r, ri) =>
-                                        ri === rIdx
-                                          ? r.map((c, ci) =>
-                                              ci === cIdx ? ev.target.value : c,
-                                            )
-                                          : r,
-                                      );
-                                      updateElement(
-                                        el.id,
-                                        { rows: nextRows },
-                                        false,
-                                      );
+                              {row.map((cell, cIdx) => {
+                                const cs = el.cellStyles?.[`${rIdx}:${cIdx}`];
+                                const cellBg =
+                                  cs?.bg ??
+                                  (rIdx === 0 ? el.headerBg : el.cellBg);
+                                const cellColor =
+                                  cs?.color ??
+                                  (rIdx === 0 ? '#ffffff' : el.textColor);
+                                const cellFontSize = cs?.fontSize ?? el.fontSize;
+                                const cellFontFamily =
+                                  cs?.fontFamily ?? 'Pretendard, sans-serif';
+                                const cellBold =
+                                  cs?.bold !== undefined ? cs.bold : rIdx === 0;
+                                const cellItalic = Boolean(cs?.italic);
+                                const cellUnderline = Boolean(cs?.underline);
+                                const cellAlign = cs?.align ?? 'center';
+                                const isCellActive =
+                                  selectedTableCell?.elementId === el.id &&
+                                  selectedTableCell.row === rIdx &&
+                                  selectedTableCell.col === cIdx;
+
+                                return (
+                                  <td
+                                    key={cIdx}
+                                    onPointerDown={(ev) => {
+                                      ev.stopPropagation();
+                                      setSelectedElementId(el.id);
+                                      setSelectedTableCell({
+                                        elementId: el.id,
+                                        row: rIdx,
+                                        col: cIdx,
+                                      });
                                     }}
-                                    className="w-full bg-transparent text-center outline-none"
-                                  />
-                                </td>
-                              ))}
+                                    style={{
+                                      backgroundColor: cellBg,
+                                      color: cellColor,
+                                      borderColor: el.borderColor,
+                                    }}
+                                    className={`border p-1 ${
+                                      isCellActive
+                                        ? 'ring-2 ring-inset ring-blue-500'
+                                        : ''
+                                    }`}
+                                  >
+                                    <input
+                                      type="text"
+                                      lang="ko"
+                                      value={cell}
+                                      onPointerDown={(ev) => {
+                                        ev.stopPropagation();
+                                        setSelectedElementId(el.id);
+                                        setSelectedTableCell({
+                                          elementId: el.id,
+                                          row: rIdx,
+                                          col: cIdx,
+                                        });
+                                      }}
+                                      onFocus={() => {
+                                        setSelectedElementId(el.id);
+                                        setSelectedTableCell({
+                                          elementId: el.id,
+                                          row: rIdx,
+                                          col: cIdx,
+                                        });
+                                      }}
+                                      onChange={(ev) => {
+                                        const nextRows = el.rows.map((r, ri) =>
+                                          ri === rIdx
+                                            ? r.map((c, ci) =>
+                                                ci === cIdx
+                                                  ? ev.target.value
+                                                  : c,
+                                              )
+                                            : r,
+                                        );
+                                        updateElement(
+                                          el.id,
+                                          { rows: nextRows },
+                                          false,
+                                        );
+                                      }}
+                                      style={{
+                                        fontSize: cellFontSize,
+                                        fontFamily: cellFontFamily,
+                                        color: cellColor,
+                                        fontWeight: cellBold ? 700 : 400,
+                                        fontStyle: cellItalic
+                                          ? 'italic'
+                                          : 'normal',
+                                        textDecoration: cellUnderline
+                                          ? 'underline'
+                                          : 'none',
+                                        textAlign: cellAlign,
+                                      }}
+                                      className="w-full bg-transparent outline-none"
+                                    />
+                                  </td>
+                                );
+                              })}
                             </tr>
                           ))}
                         </tbody>

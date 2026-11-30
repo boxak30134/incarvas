@@ -726,22 +726,27 @@ export const useDeckStore = create<DeckState>()(
 
       addTableElement: (rows = 3, cols = 3) =>
         set((state) => {
+          const safeRows = Math.max(1, Math.min(12, Math.round(rows)));
+          const safeCols = Math.max(1, Math.min(12, Math.round(cols)));
           const id = makeId('tbl');
-          const matrix = Array.from({ length: rows }, (_, r) =>
-            Array.from({ length: cols }, (_, c) =>
+          const matrix = Array.from({ length: safeRows }, (_, r) =>
+            Array.from({ length: safeCols }, (_, c) =>
               r === 0 ? `항목 ${c + 1}` : `내용 ${r}-${c + 1}`,
             ),
           );
+          const w = Math.min(780, Math.max(240, safeCols * 130));
+          const h = Math.min(400, Math.max(96, safeRows * 52));
+          const x = Math.round((SLIDE_WIDTH - w) / 2);
           const slides = state.deck.slides.map((s) => {
             if (s.id !== state.activeSlideId) return s;
             const maxZ = s.elements.reduce((m, e) => Math.max(m, e.zIndex), 0);
             const newEl: SlideElement = {
               id,
               type: 'table',
-              x: 160,
-              y: 160,
-              w: 520,
-              h: 210,
+              x,
+              y: 120,
+              w,
+              h,
               zIndex: maxZ + 1,
               rows: matrix,
               headerBg: '#1e3a8a',

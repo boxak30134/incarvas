@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Circle,
@@ -59,9 +59,38 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   const redo = useDeckStore((s) => s.redo);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const tableMenuRef = useRef<HTMLDivElement | null>(null);
   const [exporting, setExporting] = useState<'pptx' | 'pdf' | null>(null);
   const [exportPct, setExportPct] = useState(0);
   const [confirmNewOpen, setConfirmNewOpen] = useState(false);
+  const [tableMenuOpen, setTableMenuOpen] = useState(false);
+  const [hoverTableSize, setHoverTableSize] = useState<{
+    rows: number;
+    cols: number;
+  }>({ rows: 3, cols: 3 });
+  const [customRows, setCustomRows] = useState(3);
+  const [customCols, setCustomCols] = useState(3);
+
+  useEffect(() => {
+    if (!tableMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        tableMenuRef.current &&
+        !tableMenuRef.current.contains(e.target as Node)
+      ) {
+        setTableMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setTableMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [tableMenuOpen]);
 
   const handleImageFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -133,12 +162,6 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
       label: '화살표',
       icon: <ArrowRight className="h-4 w-4" />,
       onQuickAdd: () => addShapeElement('arrowRight'),
-    },
-    {
-      id: 'table',
-      label: '표',
-      icon: <Table className="h-4 w-4" />,
-      onQuickAdd: () => addTableElement(3, 3),
     },
   ];
 
@@ -257,6 +280,108 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             <span className="hidden xl:inline">{btn.label}</span>
           </button>
         ))}
+
+        <div ref={tableMenuRef} className="relative">
+          <button
+            type="button"
+            title="표 삽입 (가로/세로 칸 수 선택)"
+            onClick={() => setTableMenuOpen((prev) => !prev)}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition ${
+              tableMenuOpen
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-700 hover:bg-white'
+            }`}
+          >
+            <Table className="h-4 w-4" />
+            <span className="hidden xl:inline">표</span>
+          </button>
+
+          {tableMenuOpen && (
+            <div className="absolute top-full left-0 z-50 mt-1.5 w-56 rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
+              <div className="mb-2 flex items-center justify-between text-xs font-semibold text-slate-700">
+                <span>표 크기 선택</span>
+                <span className="text-blue-600">
+                  {hoverTableSize.rows}행 × {hoverTableSize.cols}열
+                </span>
+              </div>
+
+              <div className="mb-2.5 grid grid-cols-8 gap-1">
+                {Array.from({ length: 6 }, (_, r) =>
+                  Array.from({ length: 8 }, (_, c) => {
+                    const rowNum = r + 1;
+                    const colNum = c + 1;
+                    const active =
+                      rowNum <= hoverTableSize.rows &&
+                      colNum <= hoverTableSize.cols;
+                    return (
+                      <button
+                        key={`${rowNum}-${colNum}`}
+                        type="button"
+                        onMouseEnter={() =>
+                          setHoverTableSize({ rows: rowNum, cols: colNum })
+                        }
+                        onClick={() => {
+                          addTableElement(rowNum, colNum);
+                          setTableMenuOpen(false);
+                        }}
+                        aria-label={`${rowNum}행 ${colNum}열 표 삽입`}
+                        className={`h-4 w-4 rounded-xs border transition ${
+                          active
+                            ? 'border-blue-600 bg-blue-500/80'
+                            : 'border-slate-200 bg-slate-50 hover:border-blue-300'
+                        }`}
+                      />
+                    );
+                  }),
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 border-t border-slate-100 pt-2 text-[11px] text-slate-600">
+                <label className="flex items-center gap-1">
+                  행
+                  <input
+                    type="number"
+                    min={1}
+                    max={12}
+                    value={customRows}
+                    onChange={(e) =>
+                      setCustomRows(
+                        Math.max(1, Math.min(12, Number(e.target.value) || 1)),
+                      )
+                    }
+                    className="w-11 rounded border border-slate-300 px-1 py-0.5 text-center text-xs text-slate-800"
+                  />
+                </label>
+                <span>×</span>
+                <label className="flex items-center gap-1">
+                  열
+                  <input
+                    type="number"
+                    min={1}
+                    max={12}
+                    value={customCols}
+                    onChange={(e) =>
+                      setCustomCols(
+                        Math.max(1, Math.min(12, Number(e.target.value) || 1)),
+                      )
+                    }
+                    className="w-11 rounded border border-slate-300 px-1 py-0.5 text-center text-xs text-slate-800"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    addTableElement(customRows, customCols);
+                    setTableMenuOpen(false);
+                  }}
+                  className="ml-auto rounded-lg bg-blue-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
+                >
+                  삽입
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
 
         <button
           type="button"
