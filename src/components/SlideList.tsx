@@ -1,7 +1,8 @@
-import React from 'react';
-import { Copy, Plus, Trash2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Copy, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useDeckStore } from '../store/useDeckStore';
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types/slide';
+import { isImeComposing } from '../utils/koreanIme';
 
 export const SlideList: React.FC = () => {
   const slides = useDeckStore((s) => s.deck.slides);
@@ -10,6 +11,31 @@ export const SlideList: React.FC = () => {
   const addSlide = useDeckStore((s) => s.addSlide);
   const duplicateSlide = useDeckStore((s) => s.duplicateSlide);
   const deleteSlide = useDeckStore((s) => s.deleteSlide);
+  const updateSlideTitle = useDeckStore((s) => s.updateSlideTitle);
+
+  const [editingSlideId, setEditingSlideId] = useState<string | null>(null);
+  const [draftTitle, setDraftTitle] = useState('');
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (editingSlideId && titleInputRef.current) {
+      titleInputRef.current.focus();
+      titleInputRef.current.select();
+    }
+  }, [editingSlideId]);
+
+  const startEditingTitle = (slideId: string, currentTitle: string) => {
+    setEditingSlideId(slideId);
+    setDraftTitle(currentTitle);
+  };
+
+  const commitTitle = (slideId: string) => {
+    const trimmed = draftTitle.trim();
+    if (trimmed) {
+      updateSlideTitle(slideId, trimmed);
+    }
+    setEditingSlideId(null);
+  };
 
   return (
     <aside
@@ -51,11 +77,55 @@ export const SlideList: React.FC = () => {
                   : 'border-slate-200 bg-slate-50 hover:border-slate-300'
               }`}
             >
-              <div className="mb-1 flex items-center justify-between px-1">
-                <span className="text-[11px] font-bold text-slate-600">
-                  {idx + 1}. {slide.title}
-                </span>
-                <div className="flex items-center gap-1">
+              <div className="mb-1 flex items-center justify-between gap-1 px-1">
+                {editingSlideId === slide.id ? (
+                  <input
+                    ref={titleInputRef}
+                    type="text"
+                    lang="ko"
+                    value={draftTitle}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => setDraftTitle(e.target.value)}
+                    onBlur={() => commitTitle(slide.id)}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (isImeComposing(e)) return;
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        commitTitle(slide.id);
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setEditingSlideId(null);
+                      }
+                    }}
+                    aria-label="슬라이드 이름 수정"
+                    className="min-w-0 flex-1 rounded border border-blue-500 bg-white px-1.5 py-0.5 text-[11px] font-bold text-slate-800 outline-none"
+                  />
+                ) : (
+                  <span
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      startEditingTitle(slide.id, slide.title);
+                    }}
+                    title="더블클릭하여 슬라이드 이름 수정"
+                    className="min-w-0 flex-1 truncate text-[11px] font-bold text-slate-600"
+                  >
+                    {idx + 1}. {slide.title}
+                  </span>
+                )}
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <button
+                    type="button"
+                    aria-label="슬라이드 이름 수정"
+                    title="슬라이드 이름 수정"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      startEditingTitle(slide.id, slide.title);
+                    }}
+                    className="rounded p-1 text-slate-500 opacity-90 hover:bg-slate-200 hover:text-slate-800"
+                  >
+                    <Pencil className="h-3 w-3" />
+                  </button>
                   <button
                     type="button"
                     aria-label="슬라이드 복제"

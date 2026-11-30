@@ -165,6 +165,7 @@ interface DeckState {
   commitSnapshotForUndo: (snapshotBeforeEdit: DeckDocument) => void;
   deleteElement: (elementId: string) => void;
   updateSlideBackground: (bg: Partial<SlideBackground>) => void;
+  updateSlideTitle: (slideId: string, title: string) => void;
   updateSlideNotes: (notes: string) => void;
 
   addInkStroke: (stroke: InkStroke) => void;
@@ -819,6 +820,18 @@ export const useDeckStore = create<DeckState>()(
             s.id === state.activeSlideId
               ? { ...s, background: { ...s.background, ...bg } }
               : s,
+          );
+          return pushHistory(state, { ...state.deck, slides });
+        }),
+
+      updateSlideTitle: (slideId, title) =>
+        set((state) => {
+          const trimmed = title.trim();
+          if (!trimmed) return state;
+          const target = state.deck.slides.find((s) => s.id === slideId);
+          if (!target || target.title === trimmed) return state;
+          const slides = state.deck.slides.map((s) =>
+            s.id === slideId ? { ...s, title: trimmed } : s,
           );
           return pushHistory(state, { ...state.deck, slides });
         }),
