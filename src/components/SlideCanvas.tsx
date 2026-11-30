@@ -26,6 +26,11 @@ import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types/slide';
 import { focusWithoutScroll, isImeComposing } from '../utils/koreanIme';
 import { renderSlideToDataUrl } from '../utils/strokeRenderer';
 import { getTableColumnWidths, getTableRowHeights } from '../utils/tableLayout';
+import type { AlignmentGuide, SpacingGuide } from '../utils/smartGuides';
+import {
+  computeSmartMoveSnap,
+  computeSmartResizeSnap,
+} from '../utils/smartGuides';
 import {
   getEffectiveRuns,
   getStyleAtSelection,
@@ -111,6 +116,10 @@ export const SlideCanvas: React.FC = () => {
   const [scale, setScale] = useState(0.8);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [marquee, setMarquee] = useState<MarqueeBox | null>(null);
+  const [activeGuides, setActiveGuides] = useState<{
+    guides: AlignmentGuide[];
+    spacings: SpacingGuide[];
+  }>({ guides: [], spacings: [] });
   const marqueePointerIdRef = useRef<number | null>(null);
   const marqueeBaseIdsRef = useRef<string[]>([]);
   const dragRef = useRef<DragState | null>(null);
@@ -318,25 +327,51 @@ export const SlideCanvas: React.FC = () => {
 
     const dx = (e.clientX - drag.startClientX) / scale;
     const dy = (e.clientY - drag.startClientY) / scale;
+    const movingIds = new Set(Object.keys(drag.origPositions));
+    const others = activeSlide.elements.filter(
+      (item) => !movingIds.has(item.id),
+    );
 
     if (drag.mode === 'move') {
-      const ids = Object.keys(drag.origPositions);
-      if (ids.length > 1) {
-        for (const id of ids) {
-          const orig = drag.origPositions[id];
-          const nx = Math.max(0, Math.min(SLIDE_WIDTH - orig.w, orig.x + dx));
-          const ny = Math.max(0, Math.min(SLIDE_HEIGHT - orig.h, orig.y + dy));
-          updateElement(id, { x: Math.round(nx), y: Math.round(ny) }, false);
-        }
-      } else {
-        const nx = Math.max(0, Math.min(SLIDE_WIDTH - drag.origW, drag.origX + dx));
-        const ny = Math.max(0, Math.min(SLIDE_HEIGHT - drag.origH, drag.origY + dy));
-        updateElement(drag.elementId, { x: Math.round(nx), y: Math.round(ny) }, false);
+      const origList = Object.values(drag.origPositions);
+      const minX = Math.min(...origList.map((o) => o.x));
+      const minY = Math.min(...origList.map((o) => o.y));
+      const maxX = Math.max(...origList.map((o) => o.x + o.w));
+      const maxY = Math.max(...origList.map((o) => o.y + o.h));
+      const snap = computeSmartMoveSnap(
+        { x: minX, y: minY, w: maxX - minX, h: maxY - minY },
+        others,
+        dx,
+        dy,
+        e.altKey,
+      );
+
+      for (const id of Object.keys(drag.origPositions)) {
+        const orig = drag.origPositions[id];
+        updateElement(
+          id,
+          {
+            x: Math.round(orig.x + snap.dx),
+            y: Math.round(orig.y + snap.dy),
+          },
+          false,
+        );
       }
+      setActiveGuides({ guides: snap.guides, spacings: snap.spacings });
     } else {
-      const nw = Math.max(48, Math.min(SLIDE_WIDTH - drag.origX, drag.origW + dx));
-      const nh = Math.max(32, Math.min(SLIDE_HEIGHT - drag.origY, drag.origH + dy));
-      updateElement(drag.elementId, { w: Math.round(nw), h: Math.round(nh) }, false);
+      const snap = computeSmartResizeSnap(
+        { x: drag.origX, y: drag.origY, w: drag.origW, h: drag.origH },
+        others,
+        dx,
+        dy,
+        e.altKey,
+      );
+      updateElement(
+        drag.elementId,
+        { w: Math.round(snap.w), h: Math.round(snap.h) },
+        false,
+      );
+      setActiveGuides({ guides: snap.guides, spacings: [] });
     }
   };
 
@@ -344,6 +379,7 @@ export const SlideCanvas: React.FC = () => {
     const drag = dragRef.current;
     if (!drag) return;
     dragRef.current = null;
+    setActiveGuides({ guides: [], spacings: [] });
     const target = e.currentTarget as HTMLElement;
     if (target.hasPointerCapture(e.pointerId)) {
       target.releasePointerCapture(e.pointerId);
@@ -1537,6 +1573,149 @@ export const SlideCanvas: React.FC = () => {
                   }}
                 />
               )}
+
+            {(activeGuides.guides.length > 0 ||
+              activeGuides.spacings.length > 0) && (
+              <svg
+                viewBox={`0 0 ${SLIDE_WIDTH} ${SLIDE_HEIGHT}`}
+                style={{ zIndex: 42 }}
+                className="pointer-events-none absolute inset-0 h-full w-full"
+              >
+                {activeGuides.guides.map((g, idx) => {
+                  const strokeColor =
+                    g.kind === 'canvas-center' ? '#e11d48' : '#2563eb';
+                  const isVert = g.orientation === 'vertical';
+                  const x1 = isVert ? g.pos : g.start;
+                  const y1 = isVert ? g.start : g.pos;
+                  const x2 = isVert ? g.pos : g.end;
+                  const y2 = isVert ? g.end : g.pos;
+                  return (
+                    <g key={`guide-${idx}`}>
+                      <line
+                        x1={x1}
+                        y1={y1}
+                        x2={x2}
+                        y2={y2}
+                        stroke={strokeColor}
+                        strokeWidth={g.kind === 'canvas-center' ? 1.5 : 1.25}
+                        strokeDasharray="4 3"
+                      />
+                      {g.kind === 'element' && (
+                        <>
+                          <circle cx={x1} cy={y1} r={2.5} fill={strokeColor} />
+                          <circle cx={x2} cy={y2} r={2.5} fill={strokeColor} />
+                        </>
+                      )}
+                      {g.label && (
+                        <g
+                          transform={`translate(${
+                            isVert ? g.pos : 48
+                          }, ${isVert ? 18 : g.pos})`}
+                        >
+                          <rect
+                            x={-26}
+                            y={-9}
+                            width={52}
+                            height={18}
+                            rx={9}
+                            fill="#e11d48"
+                          />
+                          <text
+                            x={0}
+                            y={3.5}
+                            textAnchor="middle"
+                            fontSize={10}
+                            fontWeight={700}
+                            fill="#ffffff"
+                          >
+                            {g.label}
+                          </text>
+                        </g>
+                      )}
+                    </g>
+                  );
+                })}
+
+                {activeGuides.spacings.map((sp, idx) => {
+                  const isHoriz = sp.orientation === 'horizontal';
+                  const x1 = isHoriz ? sp.from : sp.crossPos;
+                  const y1 = isHoriz ? sp.crossPos : sp.from;
+                  const x2 = isHoriz ? sp.to : sp.crossPos;
+                  const y2 = isHoriz ? sp.crossPos : sp.to;
+                  const midX = (x1 + x2) / 2;
+                  const midY = (y1 + y2) / 2;
+                  return (
+                    <g key={`spacing-${idx}`}>
+                      <line
+                        x1={x1}
+                        y1={y1}
+                        x2={x2}
+                        y2={y2}
+                        stroke="#d97706"
+                        strokeWidth={1.25}
+                      />
+                      {isHoriz ? (
+                        <>
+                          <line
+                            x1={x1}
+                            y1={y1 - 5}
+                            x2={x1}
+                            y2={y1 + 5}
+                            stroke="#d97706"
+                            strokeWidth={1.25}
+                          />
+                          <line
+                            x1={x2}
+                            y1={y2 - 5}
+                            x2={x2}
+                            y2={y2 + 5}
+                            stroke="#d97706"
+                            strokeWidth={1.25}
+                          />
+                        </>
+                      ) : (
+                        <>
+                          <line
+                            x1={x1 - 5}
+                            y1={y1}
+                            x2={x1 + 5}
+                            y2={y1}
+                            stroke="#d97706"
+                            strokeWidth={1.25}
+                          />
+                          <line
+                            x1={x2 - 5}
+                            y1={y2}
+                            x2={x2 + 5}
+                            y2={y2}
+                            stroke="#d97706"
+                            strokeWidth={1.25}
+                          />
+                        </>
+                      )}
+                      <rect
+                        x={midX - 15}
+                        y={midY - 8}
+                        width={30}
+                        height={16}
+                        rx={4}
+                        fill="#d97706"
+                      />
+                      <text
+                        x={midX}
+                        y={midY + 3.5}
+                        textAnchor="middle"
+                        fontSize={9.5}
+                        fontWeight={700}
+                        fill="#ffffff"
+                      >
+                        {sp.gap}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            )}
 
             <StylusOverlay
               slideId={activeSlide.id}
