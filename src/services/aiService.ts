@@ -280,11 +280,14 @@ function serializeElementSummary(el: SlideElement) {
       y: Math.round(el.y),
       w: Math.round(el.w),
       h: Math.round(el.h),
-      text: el.text.slice(0, 180),
+      text: el.text,
       fontSize: el.fontSize,
+      fontFamily: el.fontFamily,
       color: el.color,
       align: el.align,
       bold: el.bold,
+      italic: el.italic,
+      underline: el.underline,
     };
   }
   if (el.type === 'shape') {
@@ -298,7 +301,9 @@ function serializeElementSummary(el: SlideElement) {
       h: Math.round(el.h),
       fill: el.fill,
       stroke: el.stroke,
-      text: el.text?.slice(0, 100),
+      text: el.text,
+      fontSize: el.fontSize,
+      textColor: el.textColor,
     };
   }
   if (el.type === 'table') {
@@ -309,7 +314,7 @@ function serializeElementSummary(el: SlideElement) {
       y: Math.round(el.y),
       w: Math.round(el.w),
       h: Math.round(el.h),
-      rows: el.rows.slice(0, 6).map((r) => r.slice(0, 5)),
+      rows: el.rows,
     };
   }
   return {
@@ -329,12 +334,8 @@ function summarizeScopedSlideForPrompt(
 ): string {
   if (targetElementIds && targetElementIds.length > 0) {
     const targetSet = new Set(targetElementIds);
-    const targetElements = slide.elements
-      .filter((el) => targetSet.has(el.id))
-      .slice(0, 24);
-    const lockedElements = slide.elements
-      .filter((el) => !targetSet.has(el.id))
-      .slice(0, 24);
+    const targetElements = slide.elements.filter((el) => targetSet.has(el.id));
+    const lockedElements = slide.elements.filter((el) => !targetSet.has(el.id));
 
     const targetBounds =
       targetElements.length > 0
@@ -361,7 +362,7 @@ function summarizeScopedSlideForPrompt(
     canvas: { width: SLIDE_WIDTH, height: SLIDE_HEIGHT },
     title: slide.title,
     background: slide.background,
-    elements: slide.elements.slice(0, 24).map(serializeElementSummary),
+    elements: slide.elements.map(serializeElementSummary),
     hasStylusSketch: slide.strokes.length > 0,
   });
 }
@@ -386,17 +387,19 @@ function buildSystemInstruction(
       '당신은 한국 교육대학원 수업·발표 자료 전문 프레젠테이션 디자이너입니다.',
       `슬라이드 캔버스 크기는 가로 ${SLIDE_WIDTH}px × 세로 ${SLIDE_HEIGHT}px (16:9)입니다.`,
       ...scopeRules,
+      '중요(내용 100% 보존 원칙): 기존 슬라이드의 모든 텍스트, 도형 내 텍스트, 표(table), 이미지(image)의 내용과 데이터를 절대 삭제·생략·축약하지 말고 모두 유지하세요. 기존 요소를 재디자인할 때는 가능한 한 원래의 `id`를 그대로 유지하세요.',
+      '중요(텍스트 잘림 방지): 제목·본문 텍스트 요소는 `fontSize × 1.4 × 예상 줄 수 + padding × 2` 이상의 충분한 높이(`h`)를 지정해 글자가 아래로 잘리지 않게 하세요.',
       '반드시 순수 JSON 객체 하나만 반환하세요(마크다운 코드블록 밖 설명 금지). 스키마:',
       '{',
       '  "explanation": "적용한 디자인 컨셉과 변경 요약 (한국어 2~3줄)",',
       '  "background": { "color": "#hex", "gradient": "linear-gradient(...) 또는 빈 문자열", "pattern": "none" | "grid" | "dots" | "lined" },',
       '  "elements": [',
-      '    { "type": "shape", "shapeKind": "rect" | "roundedRect" | "ellipse" | "triangle" | "arrowRight" | "line", "x": 40, "y": 40, "w": 880, "h": 90, "fill": "#1e3a8a", "stroke": "#1e3a8a", "strokeWidth": 0, "text": "", "textColor": "#ffffff", "fontSize": 18, "zIndex": 1 },',
-      '    { "type": "text", "x": 60, "y": 56, "w": 840, "h": 60, "text": "제목", "fontSize": 32, "color": "#ffffff", "bold": true, "align": "left", "zIndex": 2 },',
-      '    { "type": "table", "x": 60, "y": 160, "w": 840, "h": 240, "rows": [["항목","내용"]], "headerBg": "#1e3a8a", "cellBg": "#ffffff", "borderColor": "#cbd5e1", "textColor": "#0f172a", "fontSize": 15, "zIndex": 3 }',
+      '    { "id": "기존id 또는 새id", "type": "shape", "shapeKind": "rect" | "roundedRect" | "ellipse" | "triangle" | "arrowRight" | "line", "x": 40, "y": 40, "w": 880, "h": 96, "fill": "#1e3a8a", "stroke": "#1e3a8a", "strokeWidth": 0, "text": "", "textColor": "#ffffff", "fontSize": 18, "zIndex": 1 },',
+      '    { "id": "기존id 또는 새id", "type": "text", "x": 60, "y": 50, "w": 840, "h": 76, "text": "제목", "fontSize": 32, "color": "#ffffff", "bold": true, "align": "left", "zIndex": 2 },',
+      '    { "id": "기존id 또는 새id", "type": "table", "x": 60, "y": 160, "w": 840, "h": 240, "rows": [["항목","내용"]], "headerBg": "#1e3a8a", "cellBg": "#ffffff", "borderColor": "#cbd5e1", "textColor": "#0f172a", "fontSize": 15, "zIndex": 3 }',
       '  ]',
       '}',
-      '모든 좌표(x, y, w, h)는 960x540 캔버스 안에 여백(최소 24px)을 두고 배치하며, 요소 수는 16개 이하로 간결하게 유지하세요.',
+      '모든 좌표(x, y, w, h)는 960x540 캔버스 안에 여백(최소 24px)을 두고 배치하세요. 기존 콘텐츠 요소는 하나도 누락하지 말고, 장식용 도형은 필요한 만큼만 간결하게 추가하세요.',
     ].join('\n');
   }
 
@@ -422,6 +425,57 @@ function extractJsonObjectText(rawText: string): string | null {
     return rawText.slice(firstBrace, lastBrace + 1).trim();
   }
   return null;
+}
+
+function estimateMinTextBoxHeight(
+  text: string,
+  fontSize: number,
+  boxWidth: number,
+  padding: number,
+): number {
+  const innerWidth = Math.max(40, boxWidth - padding * 2);
+  const lines = text.split(/\r?\n/);
+  let totalLines = 0;
+
+  for (const line of lines) {
+    if (!line) {
+      totalLines += 1;
+      continue;
+    }
+    let estimatedWidth = 0;
+    for (let i = 0; i < line.length; i += 1) {
+      const code = line.charCodeAt(i);
+      estimatedWidth += code >= 0x1100 ? fontSize * 1.02 : fontSize * 0.6;
+    }
+    totalLines += Math.max(1, Math.ceil(estimatedWidth / innerWidth));
+  }
+
+  const lineHeight = fontSize * 1.4;
+  return Math.ceil(Math.max(1, totalLines) * lineHeight + padding * 2 + 6);
+}
+
+function normalizeTextForMatch(value: string): string {
+  return value.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function isTextPreservedInCorpus(
+  originalText: string,
+  corpus: string,
+): boolean {
+  const normalized = normalizeTextForMatch(originalText);
+  if (!normalized) return true;
+  if (corpus.includes(normalized)) return true;
+
+  const nonEmptyLines = originalText
+    .split(/\r?\n/)
+    .map(normalizeTextForMatch)
+    .filter((line) => line.length >= 2);
+  if (nonEmptyLines.length === 0) return true;
+
+  const matchedCount = nonEmptyLines.filter((line) =>
+    corpus.includes(line),
+  ).length;
+  return matchedCount / nonEmptyLines.length >= 0.6;
 }
 
 export function parseDesignPatchFromResponse(
@@ -450,6 +504,13 @@ export function parseDesignPatchFromResponse(
         )
       : new Set<string>();
 
+    const protectedSourceElements = targetSet
+      ? originalSlide.elements.filter((el) => targetSet.has(el.id))
+      : originalSlide.elements;
+
+    const originalById = new Map(
+      originalSlide.elements.map((el) => [el.id, el]),
+    );
     const existingImages = new Map(
       originalSlide.elements
         .filter((el) => el.type === 'image')
@@ -466,23 +527,24 @@ export function parseDesignPatchFromResponse(
         if (isScoped && lockedIds.has(id)) {
           return;
         }
+        const orig = originalById.get(id);
         const x = clampNumber(raw.x, 12, SLIDE_WIDTH - 40, 48);
         const y = clampNumber(raw.y, 12, SLIDE_HEIGHT - 32, 48);
         const rawW = raw.w ?? raw.width;
         const rawH = raw.h ?? raw.height;
         const w = clampNumber(rawW, 32, SLIDE_WIDTH - x, 240);
-        const h = clampNumber(rawH, 16, SLIDE_HEIGHT - y, 80);
+        const rawClampedH = clampNumber(rawH, 16, SLIDE_HEIGHT - y, 80);
         const zIndex = typeof raw.zIndex === 'number' ? raw.zIndex : idx + 1;
 
         if (raw.type === 'image') {
-          const orig = existingImages.get(id);
-          if (orig && orig.type === 'image') {
+          const origImage = existingImages.get(id);
+          if (origImage && origImage.type === 'image') {
             sanitizedElements.push({
-              ...orig,
+              ...origImage,
               x,
               y,
               w,
-              h,
+              h: rawClampedH,
               zIndex,
             });
           }
@@ -491,9 +553,8 @@ export function parseDesignPatchFromResponse(
 
         if (raw.type === 'table' && Array.isArray(raw.rows)) {
           const rows = raw.rows
-            .slice(0, 8)
             .map((r) =>
-              Array.isArray(r) ? r.slice(0, 6).map((c) => String(c ?? '')) : [],
+              Array.isArray(r) ? r.map((c) => String(c ?? '')) : [],
             )
             .filter((r) => r.length > 0);
           if (rows.length > 0) {
@@ -503,7 +564,7 @@ export function parseDesignPatchFromResponse(
               x,
               y,
               w,
-              h,
+              h: rawClampedH,
               zIndex,
               rows,
               headerBg: strOr(raw.headerBg, '#1e3a8a'),
@@ -531,6 +592,28 @@ export function parseDesignPatchFromResponse(
           )
             ? (candidateKind as (typeof allowedShapes)[number])
             : 'roundedRect';
+          const shapeFontSize = clampNumber(raw.fontSize, 10, 48, 16);
+          const rawShapeText =
+            typeof raw.text === 'string' ? raw.text : undefined;
+          const shapeText =
+            orig?.type === 'shape' &&
+            orig.text?.trim() &&
+            (!rawShapeText || !rawShapeText.trim())
+              ? orig.text
+              : rawShapeText;
+          const minShapeH =
+            shapeText && shapeText.trim()
+              ? estimateMinTextBoxHeight(
+                  shapeText,
+                  shapeFontSize,
+                  Math.max(40, w - 16),
+                  8,
+                )
+              : rawClampedH;
+          const h = Math.max(
+            rawClampedH,
+            Math.min(SLIDE_HEIGHT - y, minShapeH),
+          );
           sanitizedElements.push({
             id,
             type: 'shape',
@@ -544,9 +627,33 @@ export function parseDesignPatchFromResponse(
             stroke: strOr(raw.stroke ?? raw.borderColor, '#2563eb'),
             strokeWidth: clampNumber(raw.strokeWidth, 0, 12, 2),
             opacity: clampNumber(raw.opacity, 0.1, 1, 1),
-            text: typeof raw.text === 'string' ? raw.text : undefined,
+            text: shapeText,
             textColor: strOr(raw.textColor ?? raw.color, '#0f172a'),
-            fontSize: clampNumber(raw.fontSize, 10, 48, 16),
+            fontSize: shapeFontSize,
+            fontFamily:
+              typeof raw.fontFamily === 'string' && raw.fontFamily.trim()
+                ? raw.fontFamily
+                : orig?.type === 'shape'
+                  ? orig.fontFamily
+                  : undefined,
+            bold:
+              typeof raw.bold === 'boolean'
+                ? raw.bold
+                : orig?.type === 'shape'
+                  ? orig.bold
+                  : undefined,
+            italic:
+              typeof raw.italic === 'boolean'
+                ? raw.italic
+                : orig?.type === 'shape'
+                  ? orig.italic
+                  : undefined,
+            underline:
+              typeof raw.underline === 'boolean'
+                ? raw.underline
+                : orig?.type === 'shape'
+                  ? orig.underline
+                  : undefined,
           });
           return;
         }
@@ -556,6 +663,21 @@ export function parseDesignPatchFromResponse(
             raw.align === 'center' || raw.align === 'right'
               ? raw.align
               : 'left';
+          const rawTextStr = String(raw.text ?? '');
+          const text =
+            orig?.type === 'text' && orig.text.trim() && !rawTextStr.trim()
+              ? orig.text
+              : rawTextStr;
+          const fontSize = clampNumber(raw.fontSize, 11, 64, 20);
+          const padding =
+            typeof raw.padding === 'number'
+              ? clampNumber(raw.padding, 0, 32, 8)
+              : 8;
+          const minH = estimateMinTextBoxHeight(text, fontSize, w, padding);
+          const h = Math.max(
+            rawClampedH,
+            Math.min(SLIDE_HEIGHT - y, minH),
+          );
           sanitizedElements.push({
             id,
             type: 'text',
@@ -564,12 +686,33 @@ export function parseDesignPatchFromResponse(
             w,
             h,
             zIndex,
-            text: String(raw.text ?? ''),
-            fontSize: clampNumber(raw.fontSize, 11, 64, 20),
-            fontFamily: strOr(raw.fontFamily, 'Pretendard, sans-serif'),
+            text,
+            fontSize,
+            fontFamily: strOr(
+              raw.fontFamily,
+              orig?.type === 'text'
+                ? orig.fontFamily
+                : 'Pretendard, sans-serif',
+            ),
             color: strOr(raw.color ?? raw.fontColor, '#0f172a'),
-            bold: Boolean(raw.bold),
-            italic: Boolean(raw.italic),
+            bold:
+              typeof raw.bold === 'boolean'
+                ? raw.bold
+                : orig?.type === 'text'
+                  ? orig.bold
+                  : false,
+            italic:
+              typeof raw.italic === 'boolean'
+                ? raw.italic
+                : orig?.type === 'text'
+                  ? orig.italic
+                  : false,
+            underline:
+              typeof raw.underline === 'boolean'
+                ? raw.underline
+                : orig?.type === 'text'
+                  ? orig.underline
+                  : false,
             align,
             backgroundColor:
               typeof raw.backgroundColor === 'string' && raw.backgroundColor.trim()
@@ -579,13 +722,81 @@ export function parseDesignPatchFromResponse(
               typeof raw.borderRadius === 'number'
                 ? clampNumber(raw.borderRadius, 0, 32, 0)
                 : undefined,
-            padding:
-              typeof raw.padding === 'number'
-                ? clampNumber(raw.padding, 0, 32, 8)
-                : 8,
+            padding,
           });
         }
       });
+
+      const returnedIds = new Set(sanitizedElements.map((el) => el.id));
+      const returnedTextCorpus = normalizeTextForMatch(
+        sanitizedElements
+          .map((el) => {
+            if (el.type === 'text') return el.text;
+            if (el.type === 'shape') return el.text ?? '';
+            if (el.type === 'table') {
+              return el.rows.map((r) => r.join(' ')).join(' ');
+            }
+            return '';
+          })
+          .join('\n'),
+      );
+      const returnedTableKeys = new Set(
+        sanitizedElements
+          .filter((el) => el.type === 'table')
+          .map((el) =>
+            normalizeTextForMatch(el.rows.map((r) => r.join('|')).join('\n')),
+          ),
+      );
+      let maxZ = sanitizedElements.reduce(
+        (m, el) => Math.max(m, el.zIndex),
+        0,
+      );
+
+      for (const orig of protectedSourceElements) {
+        if (returnedIds.has(orig.id)) continue;
+
+        if (orig.type === 'image') {
+          maxZ += 1;
+          sanitizedElements.push({ ...orig, zIndex: maxZ });
+          continue;
+        }
+
+        if (orig.type === 'table') {
+          const tableKey = normalizeTextForMatch(
+            orig.rows.map((r) => r.join('|')).join('\n'),
+          );
+          if (tableKey && !returnedTableKeys.has(tableKey)) {
+            maxZ += 1;
+            sanitizedElements.push({ ...orig, zIndex: maxZ });
+          }
+          continue;
+        }
+
+        if (orig.type === 'text' && orig.text.trim()) {
+          if (!isTextPreservedInCorpus(orig.text, returnedTextCorpus)) {
+            maxZ += 1;
+            const minH = estimateMinTextBoxHeight(
+              orig.text,
+              orig.fontSize,
+              orig.w,
+              orig.padding ?? 8,
+            );
+            sanitizedElements.push({
+              ...orig,
+              h: Math.max(orig.h, Math.min(SLIDE_HEIGHT - orig.y, minH)),
+              zIndex: maxZ,
+            });
+          }
+          continue;
+        }
+
+        if (orig.type === 'shape' && orig.text?.trim()) {
+          if (!isTextPreservedInCorpus(orig.text, returnedTextCorpus)) {
+            maxZ += 1;
+            sanitizedElements.push({ ...orig, zIndex: maxZ });
+          }
+        }
+      }
     }
 
     const bg = parsed.background;
