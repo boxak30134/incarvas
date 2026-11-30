@@ -877,16 +877,27 @@ const TextBoxItem: React.FC<{
 }> = ({ el, isEditing, onCommit }) => {
   const [draft, setDraft] = useState(el.text);
   const ref = useRef<HTMLTextAreaElement | null>(null);
+  const committedRef = useRef(false);
 
   useEffect(() => {
     setDraft(el.text);
   }, [el.text]);
 
   useEffect(() => {
-    if (isEditing && ref.current) {
-      focusWithoutScroll(ref.current);
+    if (isEditing) {
+      committedRef.current = false;
+      setDraft(el.text);
+      if (ref.current) {
+        focusWithoutScroll(ref.current);
+      }
     }
-  }, [isEditing]);
+  }, [isEditing, el.text]);
+
+  const commitOnce = (value: string) => {
+    if (committedRef.current) return;
+    committedRef.current = true;
+    onCommit(value);
+  };
 
   if (isEditing) {
     return (
@@ -900,12 +911,12 @@ const TextBoxItem: React.FC<{
         value={draft}
         onPointerDown={(e) => e.stopPropagation()}
         onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => onCommit(draft)}
+        onBlur={(e) => commitOnce(e.currentTarget.value)}
         onKeyDown={(e) => {
           if (isImeComposing(e)) return;
-          if (e.key === 'Escape') {
+          if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Escape') {
             e.preventDefault();
-            onCommit(draft);
+            commitOnce(e.currentTarget.value);
           }
         }}
         style={{
@@ -954,17 +965,28 @@ const ShapeBoxItem: React.FC<{
   onCommitText: (text: string) => void;
 }> = ({ el, isEditing, onCommitText }) => {
   const [draft, setDraft] = useState(el.text ?? '');
-  const ref = useRef<HTMLInputElement | null>(null);
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  const committedRef = useRef(false);
 
   useEffect(() => {
     setDraft(el.text ?? '');
   }, [el.text]);
 
   useEffect(() => {
-    if (isEditing && ref.current) {
-      focusWithoutScroll(ref.current);
+    if (isEditing) {
+      committedRef.current = false;
+      setDraft(el.text ?? '');
+      if (ref.current) {
+        focusWithoutScroll(ref.current);
+      }
     }
-  }, [isEditing]);
+  }, [isEditing, el.text]);
+
+  const commitOnce = (value: string) => {
+    if (committedRef.current) return;
+    committedRef.current = true;
+    onCommitText(value);
+  };
 
   return (
     <div className="relative flex h-full w-full items-center justify-center">
@@ -1036,9 +1058,9 @@ const ShapeBoxItem: React.FC<{
       </svg>
 
       {isEditing ? (
-        <input
+        <textarea
           ref={ref}
-          type="text"
+          rows={3}
           lang="ko"
           inputMode="text"
           autoCapitalize="off"
@@ -1047,12 +1069,12 @@ const ShapeBoxItem: React.FC<{
           value={draft}
           onPointerDown={(e) => e.stopPropagation()}
           onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => onCommitText(draft)}
+          onBlur={(e) => commitOnce(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (isImeComposing(e)) return;
-            if (e.key === 'Enter' || e.key === 'Escape') {
+            if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Escape') {
               e.preventDefault();
-              onCommitText(draft);
+              commitOnce(e.currentTarget.value);
             }
           }}
           style={{
@@ -1063,7 +1085,7 @@ const ShapeBoxItem: React.FC<{
             fontStyle: el.italic ? 'italic' : 'normal',
             textDecoration: el.underline ? 'underline' : 'none',
           }}
-          className="relative z-10 w-4/5 rounded bg-white/90 px-2 py-1 text-center outline-none ring-1 ring-blue-500"
+          className="relative z-10 max-h-[85%] w-4/5 resize-none rounded bg-white/90 px-2 py-1 text-center leading-snug outline-none ring-1 ring-blue-500"
         />
       ) : (
         el.text && (
@@ -1075,8 +1097,10 @@ const ShapeBoxItem: React.FC<{
               fontWeight: el.bold === false ? 400 : 600,
               fontStyle: el.italic ? 'italic' : 'normal',
               textDecoration: el.underline ? 'underline' : 'none',
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
             }}
-            className="relative z-10 px-2 text-center"
+            className="relative z-10 max-w-full px-2 text-center leading-snug"
           >
             {el.text}
           </span>

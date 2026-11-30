@@ -559,7 +559,7 @@ export const useDeckStore = create<DeckState>()(
               fill: '#dbeafe',
               stroke: '#2563eb',
               strokeWidth: 2,
-              text: shapeKind === 'line' ? '' : '도형 텍스트',
+              text: '',
               textColor: '#1e3a8a',
               fontSize: 16,
             };
