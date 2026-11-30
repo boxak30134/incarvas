@@ -7,6 +7,7 @@ import {
   renderSlideToDataUrl,
 } from '../utils/strokeRenderer';
 import { getEffectiveRuns } from '../utils/textRuns';
+import { getTableColumnWidths, getTableRowHeights } from '../utils/tableLayout';
 
 const PPTX_WIDTH_IN = 10;
 const PPTX_HEIGHT_IN = 5.625;
@@ -202,7 +203,9 @@ export async function exportDeckToPptx(
             };
           }),
         );
-        pptSlide.addTable(tableRows, { x, y, w, h });
+        const colW = getTableColumnWidths(el).map((px) => toInchX(px));
+        const rowH = getTableRowHeights(el).map((px) => toInchY(px));
+        pptSlide.addTable(tableRows, { x, y, w, h, colW, rowH });
       }
     }
 

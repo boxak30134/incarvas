@@ -84,6 +84,8 @@ export interface TableCellStyle {
 export interface TableElement extends BaseElement {
   type: 'table';
   rows: string[][];
+  colWidths?: number[];
+  rowHeights?: number[];
   cellStyles?: Record<string, TableCellStyle>;
   headerBg: string;
   cellBg: string;
