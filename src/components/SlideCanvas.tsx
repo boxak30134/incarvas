@@ -952,7 +952,9 @@ const TextBoxItem: React.FC<{
         whiteSpace: 'pre-wrap',
         wordBreak: 'break-word',
       }}
-      className="h-full w-full overflow-hidden leading-snug"
+      className={`h-full w-full leading-snug ${
+        el.backgroundColor ? 'overflow-hidden' : 'overflow-visible'
+      }`}
     >
       {el.text}
     </div>
