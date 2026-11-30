@@ -18,6 +18,13 @@
   -webkit-user-select: none;
 }
 
+.slide-canvas-surface input,
+.slide-canvas-surface textarea {
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: manipulation;
+}
+
 .slide-pattern-grid {
   background-image:
     linear-gradient(to right, rgba(148, 163, 184, 0.16) 1px, transparent 1px),

@@ -548,6 +548,7 @@ export const SlideCanvas: React.FC = () => {
           <button
             type="button"
             title="진하기 (Bold)"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => applyTextStyle({ bold: !currentBold })}
             className={`rounded border px-1.5 py-1 ${
               currentBold
@@ -560,6 +561,7 @@ export const SlideCanvas: React.FC = () => {
           <button
             type="button"
             title="기울기 (Italic)"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => applyTextStyle({ italic: !currentItalic })}
             className={`rounded border px-1.5 py-1 ${
               currentItalic
@@ -572,6 +574,7 @@ export const SlideCanvas: React.FC = () => {
           <button
             type="button"
             title="밑줄 (Underline)"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => applyTextStyle({ underline: !currentUnderline })}
             className={`rounded border px-1.5 py-1 ${
               currentUnderline
@@ -589,6 +592,7 @@ export const SlideCanvas: React.FC = () => {
               <button
                 key={al}
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => applyTextStyle({ align: al })}
                 className={`p-1 ${
                   firstTextStyled.align === al
@@ -1454,61 +1458,8 @@ export const SlideCanvas: React.FC = () => {
                                           }`}
                                         >
                                           {isCellEditing ? (
-                                            <textarea
-                                              autoFocus
-                                              lang="ko"
-                                              inputMode="text"
-                                              autoCapitalize="off"
-                                              autoCorrect="off"
-                                              spellCheck={false}
-                                              rows={Math.max(
-                                                1,
-                                                cell.split('\n').length,
-                                              )}
+                                            <TableCellTextarea
                                               value={cell}
-                                              onPointerDown={(ev) =>
-                                                ev.stopPropagation()
-                                              }
-                                              onBlur={(ev) => {
-                                                if (
-                                                  ev.relatedTarget instanceof
-                                                    HTMLElement &&
-                                                  ev.relatedTarget.closest(
-                                                    '[data-text-toolbar="true"]',
-                                                  )
-                                                ) {
-                                                  return;
-                                                }
-                                                setEditingCellKey(null);
-                                              }}
-                                              onKeyDown={(ev) => {
-                                                if (isImeComposing(ev)) return;
-                                                if (
-                                                  (ev.key === 'Enter' &&
-                                                    !ev.shiftKey) ||
-                                                  ev.key === 'Escape'
-                                                ) {
-                                                  ev.preventDefault();
-                                                  setEditingCellKey(null);
-                                                }
-                                              }}
-                                              onChange={(ev) => {
-                                                const nextRows = el.rows.map(
-                                                  (r, ri) =>
-                                                    ri === rIdx
-                                                      ? r.map((c, ci) =>
-                                                          ci === cIdx
-                                                            ? ev.target.value
-                                                            : c,
-                                                        )
-                                                      : r,
-                                                );
-                                                updateElement(
-                                                  el.id,
-                                                  { rows: nextRows },
-                                                  false,
-                                                );
-                                              }}
                                               style={{
                                                 fontSize: cellFontSize,
                                                 fontFamily: cellFontFamily,
@@ -1524,7 +1475,26 @@ export const SlideCanvas: React.FC = () => {
                                                   : 'none',
                                                 textAlign: cellAlign,
                                               }}
-                                              className="w-full resize-none bg-transparent leading-snug outline-none"
+                                              onCommitValue={(nextVal) => {
+                                                const nextRows = el.rows.map(
+                                                  (r, ri) =>
+                                                    ri === rIdx
+                                                      ? r.map((c, ci) =>
+                                                          ci === cIdx
+                                                            ? nextVal
+                                                            : c,
+                                                        )
+                                                      : r,
+                                                );
+                                                updateElement(
+                                                  el.id,
+                                                  { rows: nextRows },
+                                                  false,
+                                                );
+                                              }}
+                                              onClose={() =>
+                                                setEditingCellKey(null)
+                                              }
                                             />
                                           ) : (
                                             <div
@@ -1834,6 +1804,80 @@ export const SlideCanvas: React.FC = () => {
   );
 };
 
+const TableCellTextarea: React.FC<{
+  value: string;
+  style: React.CSSProperties;
+  onCommitValue: (nextVal: string) => void;
+  onClose: () => void;
+}> = ({ value, style, onCommitValue, onClose }) => {
+  const [draft, setDraft] = useState(value);
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  const isComposingRef = useRef(false);
+
+  useEffect(() => {
+    if (!isComposingRef.current) {
+      setDraft(value);
+    }
+  }, [value]);
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      focusWithoutScroll(ref.current);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
+
+  return (
+    <textarea
+      ref={ref}
+      lang="ko"
+      inputMode="text"
+      autoCapitalize="off"
+      autoCorrect="off"
+      spellCheck={false}
+      rows={Math.max(1, draft.split('\n').length)}
+      value={draft}
+      onPointerDown={(ev) => ev.stopPropagation()}
+      onCompositionStart={() => {
+        isComposingRef.current = true;
+      }}
+      onCompositionEnd={(ev) => {
+        isComposingRef.current = false;
+        const val = ev.currentTarget.value;
+        setDraft(val);
+        onCommitValue(val);
+      }}
+      onChange={(ev) => {
+        const val = ev.target.value;
+        setDraft(val);
+        if (!isComposingRef.current) {
+          onCommitValue(val);
+        }
+      }}
+      onBlur={(ev) => {
+        onCommitValue(ev.currentTarget.value);
+        if (
+          ev.relatedTarget instanceof HTMLElement &&
+          ev.relatedTarget.closest('[data-text-toolbar="true"]')
+        ) {
+          return;
+        }
+        onClose();
+      }}
+      onKeyDown={(ev) => {
+        if (isImeComposing(ev)) return;
+        if ((ev.key === 'Enter' && !ev.shiftKey) || ev.key === 'Escape') {
+          ev.preventDefault();
+          onCommitValue(ev.currentTarget.value);
+          onClose();
+        }
+      }}
+      style={style}
+      className="w-full resize-none bg-transparent leading-snug outline-none"
+    />
+  );
+};
+
 const TextBoxItem: React.FC<{
   el: TextElement;
   isEditing: boolean;
@@ -1843,20 +1887,23 @@ const TextBoxItem: React.FC<{
   const [draft, setDraft] = useState(el.text);
   const ref = useRef<HTMLTextAreaElement | null>(null);
   const committedRef = useRef(false);
+  const isComposingRef = useRef(false);
 
   useEffect(() => {
-    setDraft(el.text);
+    if (!isComposingRef.current) {
+      setDraft(el.text);
+    }
   }, [el.text]);
 
   useEffect(() => {
-    if (isEditing) {
-      committedRef.current = false;
-      setDraft(el.text);
-      if (ref.current) {
-        focusWithoutScroll(ref.current);
-      }
-    }
-  }, [isEditing, el.text]);
+    if (!isEditing) return;
+    committedRef.current = false;
+    setDraft(el.text);
+    const raf = window.requestAnimationFrame(() => {
+      focusWithoutScroll(ref.current);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isEditing]);
 
   const commitOnce = (value: string) => {
     if (committedRef.current) return;
@@ -1865,6 +1912,7 @@ const TextBoxItem: React.FC<{
   };
 
   const handleSelectReport = (e: React.SyntheticEvent<HTMLTextAreaElement>) => {
+    if (isComposingRef.current) return;
     onSelectionChange?.(
       e.currentTarget.selectionStart ?? 0,
       e.currentTarget.selectionEnd ?? 0,
@@ -1882,6 +1930,13 @@ const TextBoxItem: React.FC<{
         spellCheck={false}
         value={draft}
         onPointerDown={(e) => e.stopPropagation()}
+        onCompositionStart={() => {
+          isComposingRef.current = true;
+        }}
+        onCompositionEnd={(e) => {
+          isComposingRef.current = false;
+          setDraft(e.currentTarget.value);
+        }}
         onChange={(e) => setDraft(e.target.value)}
         onSelect={handleSelectReport}
         onKeyUp={handleSelectReport}
@@ -1967,20 +2022,23 @@ const ShapeBoxItem: React.FC<{
   const [draft, setDraft] = useState(el.text ?? '');
   const ref = useRef<HTMLTextAreaElement | null>(null);
   const committedRef = useRef(false);
+  const isComposingRef = useRef(false);
 
   useEffect(() => {
-    setDraft(el.text ?? '');
+    if (!isComposingRef.current) {
+      setDraft(el.text ?? '');
+    }
   }, [el.text]);
 
   useEffect(() => {
-    if (isEditing) {
-      committedRef.current = false;
-      setDraft(el.text ?? '');
-      if (ref.current) {
-        focusWithoutScroll(ref.current);
-      }
-    }
-  }, [isEditing, el.text]);
+    if (!isEditing) return;
+    committedRef.current = false;
+    setDraft(el.text ?? '');
+    const raf = window.requestAnimationFrame(() => {
+      focusWithoutScroll(ref.current);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isEditing]);
 
   const commitOnce = (value: string) => {
     if (committedRef.current) return;
@@ -2068,25 +2126,38 @@ const ShapeBoxItem: React.FC<{
           spellCheck={false}
           value={draft}
           onPointerDown={(e) => e.stopPropagation()}
+          onCompositionStart={() => {
+            isComposingRef.current = true;
+          }}
+          onCompositionEnd={(e) => {
+            isComposingRef.current = false;
+            setDraft(e.currentTarget.value);
+          }}
           onChange={(e) => setDraft(e.target.value)}
-          onSelect={(e) =>
-            onSelectionChange?.(
-              e.currentTarget.selectionStart ?? 0,
-              e.currentTarget.selectionEnd ?? 0,
-            )
-          }
-          onKeyUp={(e) =>
-            onSelectionChange?.(
-              e.currentTarget.selectionStart ?? 0,
-              e.currentTarget.selectionEnd ?? 0,
-            )
-          }
-          onMouseUp={(e) =>
-            onSelectionChange?.(
-              e.currentTarget.selectionStart ?? 0,
-              e.currentTarget.selectionEnd ?? 0,
-            )
-          }
+          onSelect={(e) => {
+            if (!isComposingRef.current) {
+              onSelectionChange?.(
+                e.currentTarget.selectionStart ?? 0,
+                e.currentTarget.selectionEnd ?? 0,
+              );
+            }
+          }}
+          onKeyUp={(e) => {
+            if (!isComposingRef.current) {
+              onSelectionChange?.(
+                e.currentTarget.selectionStart ?? 0,
+                e.currentTarget.selectionEnd ?? 0,
+              );
+            }
+          }}
+          onMouseUp={(e) => {
+            if (!isComposingRef.current) {
+              onSelectionChange?.(
+                e.currentTarget.selectionStart ?? 0,
+                e.currentTarget.selectionEnd ?? 0,
+              );
+            }
+          }}
           onBlur={(e) => {
             if (
               e.relatedTarget instanceof HTMLElement &&
