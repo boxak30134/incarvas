@@ -18,17 +18,18 @@ import {
   toTextMarginPt,
 } from '../utils/pptxExportLayout';
 
-const PPTX_WIDTH_IN = 10;
-const PPTX_HEIGHT_IN = 5.625;
+const PPTX_DPI = 96;
+const PPTX_WIDTH_IN = SLIDE_WIDTH / PPTX_DPI; // 10 in
+const PPTX_HEIGHT_IN = SLIDE_HEIGHT / PPTX_DPI; // 5.625 in
 const KOREAN_PPTX_FONT = 'Malgun Gothic';
 const KOREAN_PPTX_LANG = 'ko-KR';
 
 function toInchX(px: number): number {
-  return Number(((px / SLIDE_WIDTH) * PPTX_WIDTH_IN).toFixed(3));
+  return Number((px / PPTX_DPI).toFixed(3));
 }
 
 function toInchY(px: number): number {
-  return Number(((px / SLIDE_HEIGHT) * PPTX_HEIGHT_IN).toFixed(3));
+  return Number((px / PPTX_DPI).toFixed(3));
 }
 
 function stripHash(hex: string | undefined, fallback = 'FFFFFF'): string {
@@ -65,10 +66,10 @@ function mapShapeKind(
   }
 }
 
-export async function exportDeckToPptx(
+export async function buildPptxBlob(
   deck: DeckDocument,
   options: { includeInk?: boolean; onProgress?: (pct: number) => void } = {},
-): Promise<void> {
+): Promise<{ blob: Blob; fileName: string }> {
   const includeInk = options.includeInk ?? true;
   const pres = new PptxGenJS();
   pres.layout = 'LAYOUT_16x9';
@@ -338,7 +339,15 @@ export async function exportDeckToPptx(
     finalBlob = rawBlob;
   }
 
-  const url = URL.createObjectURL(finalBlob);
+  return { blob: finalBlob, fileName };
+}
+
+export async function exportDeckToPptx(
+  deck: DeckDocument,
+  options: { includeInk?: boolean; onProgress?: (pct: number) => void } = {},
+): Promise<void> {
+  const { blob, fileName } = await buildPptxBlob(deck, options);
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
   link.download = fileName;
