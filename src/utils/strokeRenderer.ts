@@ -158,6 +158,13 @@ async function drawElementToCanvas(
   ctx.globalAlpha = el.opacity ?? 1;
 
   if (el.type === 'shape') {
+    if (el.rotation) {
+      const rcx = el.x + el.w / 2;
+      const rcy = el.y + el.h / 2;
+      ctx.translate(rcx, rcy);
+      ctx.rotate((el.rotation * Math.PI) / 180);
+      ctx.translate(-rcx, -rcy);
+    }
     ctx.fillStyle = el.fill;
     ctx.strokeStyle = el.stroke;
     ctx.lineWidth = el.strokeWidth;
