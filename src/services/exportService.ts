@@ -9,7 +9,14 @@ import {
 } from '../utils/strokeRenderer';
 import { getEffectiveRuns } from '../utils/textRuns';
 import { getTableColumnWidths, getTableRowHeights } from '../utils/tableLayout';
-import { sanitizeSlideLayout } from '../utils/layoutSanitizer';
+import {
+  PPTX_CELL_MARGIN,
+  PPTX_LINE_SPACING,
+  computeAutoFitFontPt,
+  computeTableFontPt,
+  preparePptxSlideElements,
+  toTextMarginPt,
+} from '../utils/pptxExportLayout';
 
 const PPTX_WIDTH_IN = 10;
 const PPTX_HEIGHT_IN = 5.625;
@@ -76,7 +83,7 @@ export async function exportDeckToPptx(
       color: stripHash(slideData.background.color, 'FFFFFF'),
     };
 
-    const sorted = [...sanitizeSlideLayout(slideData.elements)].sort(
+    const sorted = [...preparePptxSlideElements(slideData.elements)].sort(
       (a, b) => a.zIndex - b.zIndex,
     );
 
@@ -104,30 +111,55 @@ export async function exportDeckToPptx(
               : { width: 0 },
         });
         if (el.text?.trim()) {
+          const shapeMargin = PPTX_CELL_MARGIN;
+          const baseShapePx = el.fontSize ?? 16;
+          const fit = computeAutoFitFontPt(
+            el.text,
+            baseShapePx,
+            el.w + 2.5,
+            el.h,
+            shapeMargin,
+          );
+          const textW = Math.min(
+            PPTX_WIDTH_IN - x - 0.02,
+            w + toInchX(2.5),
+          );
           const content =
             el.textRuns && el.textRuns.length > 0
-              ? getEffectiveRuns(el).map((r) => ({
-                  text: r.text,
-                  options: {
-                    fontSize: Math.round((r.fontSize ?? el.fontSize ?? 16) * 0.75),
-                    color: stripHash(r.color ?? el.textColor, '0F172A'),
-                    fontFace: KOREAN_PPTX_FONT,
-                    lang: KOREAN_PPTX_LANG,
-                    bold: r.bold ?? el.bold ?? true,
-                    italic: Boolean(r.italic),
-                    underline: r.underline
-                      ? { style: 'sng' as const }
-                      : undefined,
-                  },
-                }))
+              ? getEffectiveRuns(el).map((r) => {
+                  const runFit = computeAutoFitFontPt(
+                    el.text ?? '',
+                    r.fontSize ?? baseShapePx,
+                    el.w + 2.5,
+                    el.h,
+                    shapeMargin,
+                  );
+                  return {
+                    text: r.text,
+                    options: {
+                      fontSize: Math.max(
+                        7,
+                        Number((runFit.fontPt * fit.scaleRatio).toFixed(1)),
+                      ),
+                      color: stripHash(r.color ?? el.textColor, '0F172A'),
+                      fontFace: KOREAN_PPTX_FONT,
+                      lang: KOREAN_PPTX_LANG,
+                      bold: r.bold ?? el.bold ?? true,
+                      italic: Boolean(r.italic),
+                      underline: r.underline
+                        ? { style: 'sng' as const }
+                        : undefined,
+                    },
+                  };
+                })
               : el.text;
           pptSlide.addText(content, {
             x,
             y,
-            w,
+            w: textW,
             h,
             rotate: el.rotation ?? 0,
-            fontSize: Math.round((el.fontSize ?? 16) * 0.75),
+            fontSize: fit.fontPt,
             color: stripHash(el.textColor, '0F172A'),
             fontFace: KOREAN_PPTX_FONT,
             lang: KOREAN_PPTX_LANG,
@@ -136,32 +168,59 @@ export async function exportDeckToPptx(
             underline: el.underline ? { style: 'sng' } : undefined,
             align: 'center',
             valign: 'middle',
+            margin: shapeMargin,
+            lineSpacingMultiple: PPTX_LINE_SPACING,
           });
         }
       } else if (el.type === 'text') {
+        const textMargin = toTextMarginPt(el.padding);
+        const fit = computeAutoFitFontPt(
+          el.text,
+          el.fontSize,
+          el.w + 2.5,
+          el.h,
+          textMargin,
+        );
+        const textW = Math.min(
+          PPTX_WIDTH_IN - x - 0.02,
+          w + toInchX(2.5),
+        );
         const content =
           el.textRuns && el.textRuns.length > 0
-            ? getEffectiveRuns(el).map((r) => ({
-                text: r.text,
-                options: {
-                  fontSize: Math.round((r.fontSize ?? el.fontSize) * 0.75),
-                  color: stripHash(r.color ?? el.color, '0F172A'),
-                  fontFace: KOREAN_PPTX_FONT,
-                  lang: KOREAN_PPTX_LANG,
-                  bold: Boolean(r.bold),
-                  italic: Boolean(r.italic),
-                  underline: r.underline
-                    ? { style: 'sng' as const }
-                    : undefined,
-                },
-              }))
+            ? getEffectiveRuns(el).map((r) => {
+                const runScaled = Math.max(
+                  7,
+                  Number(
+                    (
+                      (r.fontSize ?? el.fontSize) *
+                      0.75 *
+                      0.91 *
+                      fit.scaleRatio
+                    ).toFixed(1),
+                  ),
+                );
+                return {
+                  text: r.text,
+                  options: {
+                    fontSize: runScaled,
+                    color: stripHash(r.color ?? el.color, '0F172A'),
+                    fontFace: KOREAN_PPTX_FONT,
+                    lang: KOREAN_PPTX_LANG,
+                    bold: Boolean(r.bold),
+                    italic: Boolean(r.italic),
+                    underline: r.underline
+                      ? { style: 'sng' as const }
+                      : undefined,
+                  },
+                };
+              })
             : el.text || ' ';
         pptSlide.addText(content, {
           x,
           y,
-          w,
+          w: textW,
           h,
-          fontSize: Math.round(el.fontSize * 0.75),
+          fontSize: fit.fontPt,
           color: stripHash(el.color, '0F172A'),
           fontFace: KOREAN_PPTX_FONT,
           lang: KOREAN_PPTX_LANG,
@@ -170,6 +229,8 @@ export async function exportDeckToPptx(
           underline: el.underline ? { style: 'sng' } : undefined,
           align: el.align,
           valign: 'top',
+          margin: textMargin,
+          lineSpacingMultiple: PPTX_LINE_SPACING,
           fill: el.backgroundColor
             ? { color: stripHash(el.backgroundColor, 'FFFFFF') }
             : undefined,
@@ -183,13 +244,22 @@ export async function exportDeckToPptx(
           h,
         });
       } else if (el.type === 'table') {
+        const colCount = Math.max(1, el.rows[0]?.length ?? 1);
+        const colW =
+          el.colWidths && el.colWidths.length === colCount
+            ? getTableColumnWidths(el).map((px) => toInchX(px))
+            : Array.from({ length: colCount }, () =>
+                Number((w / colCount).toFixed(3)),
+              );
+        const rowH = getTableRowHeights(el).map((px) => toInchY(px));
+
         const tableRows: PptxGenJS.TableRow[] = el.rows.map((row, rIdx) =>
           row.map((cell, cIdx) => {
             const cs = el.cellStyles?.[`${rIdx}:${cIdx}`];
             const cellBg = cs?.bg ?? (rIdx === 0 ? el.headerBg : el.cellBg);
             const cellColor =
               cs?.color ?? (rIdx === 0 ? '#FFFFFF' : el.textColor);
-            const cellFontSize = cs?.fontSize ?? el.fontSize;
+            const cellFontPx = cs?.fontSize ?? el.fontSize;
             const cellBold = cs?.bold !== undefined ? cs.bold : rIdx === 0;
             return {
               text: cell,
@@ -201,9 +271,10 @@ export async function exportDeckToPptx(
                 bold: cellBold,
                 italic: Boolean(cs?.italic),
                 underline: cs?.underline ? { style: 'sng' as const } : undefined,
-                fontSize: Math.round(cellFontSize * 0.75),
+                fontSize: computeTableFontPt(el, cellFontPx),
                 fontFace: KOREAN_PPTX_FONT,
                 lang: KOREAN_PPTX_LANG,
+                margin: PPTX_CELL_MARGIN,
                 align: cs?.align ?? 'center',
                 valign: 'middle',
                 border: {
@@ -214,8 +285,6 @@ export async function exportDeckToPptx(
             };
           }),
         );
-        const colW = getTableColumnWidths(el).map((px) => toInchX(px));
-        const rowH = getTableRowHeights(el).map((px) => toInchY(px));
         pptSlide.addTable(tableRows, { x, y, w, h, colW, rowH });
       }
     }
