@@ -53,6 +53,7 @@ export interface ShapeElement extends BaseElement {
   fill: string;
   stroke: string;
   strokeWidth: number;
+  rotation?: number;
   text?: string;
   textRuns?: TextRun[];
   textColor?: string;

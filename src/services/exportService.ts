@@ -92,6 +92,7 @@ export async function exportDeckToPptx(
           y,
           w,
           h,
+          rotate: el.rotation ?? 0,
           fill: { color: stripHash(el.fill, 'DBEAFE') },
           line: {
             color: stripHash(el.stroke, '2563EB'),
@@ -121,6 +122,7 @@ export async function exportDeckToPptx(
             y,
             w,
             h,
+            rotate: el.rotation ?? 0,
             fontSize: Math.round((el.fontSize ?? 16) * 0.75),
             color: stripHash(el.textColor, '0F172A'),
             fontFace: KOREAN_PPTX_FONT,

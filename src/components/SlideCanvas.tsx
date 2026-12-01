@@ -9,6 +9,8 @@ import {
   Copy,
   CopyPlus,
   Italic,
+  RotateCcw,
+  RotateCw,
   SendToBack,
   Trash2,
   Underline,
@@ -806,6 +808,64 @@ export const SlideCanvas: React.FC = () => {
     commitSnapshotForUndo(st.snapshot);
   };
 
+  const rotateDragRef = useRef<{
+    elementId: string;
+    centerClientX: number;
+    centerClientY: number;
+    snapshot: DeckDocument;
+  } | null>(null);
+
+  const startRotateDrag = (
+    e: React.PointerEvent<HTMLDivElement>,
+    el: ShapeElement,
+  ) => {
+    e.stopPropagation();
+    const surface = e.currentTarget.closest('.slide-canvas-surface');
+    if (!surface) return;
+    const rect = surface.getBoundingClientRect();
+    const centerClientX = rect.left + (el.x + el.w / 2) * scale;
+    const centerClientY = rect.top + (el.y + el.h / 2) * scale;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    rotateDragRef.current = {
+      elementId: el.id,
+      centerClientX,
+      centerClientY,
+      snapshot: structuredClone(useDeckStore.getState().deck),
+    };
+  };
+
+  const moveRotateDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = rotateDragRef.current;
+    if (!st) return;
+    e.stopPropagation();
+    const rad = Math.atan2(
+      e.clientY - st.centerClientY,
+      e.clientX - st.centerClientX,
+    );
+    let deg = ((rad * 180) / Math.PI + 90 + 360) % 360;
+    if (e.shiftKey) {
+      deg = Math.round(deg / 15) * 15;
+    } else {
+      const nearest45 = Math.round(deg / 45) * 45;
+      if (Math.abs(deg - nearest45) <= 4) {
+        deg = nearest45;
+      }
+    }
+    deg = ((Math.round(deg) % 360) + 360) % 360;
+    updateElement(st.elementId, { rotation: deg }, false);
+  };
+
+  const endRotateDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = rotateDragRef.current;
+    if (!st) return;
+    e.stopPropagation();
+    rotateDragRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    commitSnapshotForUndo(st.snapshot);
+  };
+
   const updateSelectedTableCellStyle = (patch: Partial<TableCellStyle>) => {
     if (
       !selectedElement ||
@@ -1177,6 +1237,64 @@ export const SlideCanvas: React.FC = () => {
                   }
                   isEyedropperActive={eyedropperTarget === 'shapeStroke'}
                 />
+                <div className="flex items-center gap-1 border-l border-slate-200 pl-2">
+                  <button
+                    type="button"
+                    title="반시계 방향 90° 회전"
+                    onClick={() =>
+                      updateElement(
+                        selectedElement.id,
+                        {
+                          rotation:
+                            (((selectedElement.rotation ?? 0) - 90) % 360 +
+                              360) %
+                            360,
+                        },
+                        true,
+                      )
+                    }
+                    className="rounded border border-slate-300 bg-white p-1 text-slate-700 hover:bg-slate-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    title="시계 방향 90° 회전"
+                    onClick={() =>
+                      updateElement(
+                        selectedElement.id,
+                        {
+                          rotation: ((selectedElement.rotation ?? 0) + 90) % 360,
+                        },
+                        true,
+                      )
+                    }
+                    className="rounded border border-slate-300 bg-white p-1 text-slate-700 hover:bg-slate-50"
+                  >
+                    <RotateCw className="h-3.5 w-3.5" />
+                  </button>
+                  <label className="flex items-center gap-0.5 text-slate-600">
+                    각도
+                    <input
+                      type="number"
+                      min={0}
+                      max={359}
+                      value={Math.round(selectedElement.rotation ?? 0)}
+                      onChange={(e) =>
+                        updateElement(
+                          selectedElement.id,
+                          {
+                            rotation:
+                              ((Number(e.target.value) || 0) % 360 + 360) % 360,
+                          },
+                          true,
+                        )
+                      }
+                      className="w-12 rounded border border-slate-300 px-1 py-0.5 text-xs"
+                    />
+                    <span>°</span>
+                  </label>
+                </div>
               </>
             )}
 
@@ -1296,6 +1414,10 @@ export const SlideCanvas: React.FC = () => {
                       height: el.h,
                       zIndex: el.zIndex,
                       opacity: el.opacity ?? 1,
+                      transform:
+                        el.type === 'shape' && el.rotation
+                          ? `rotate(${el.rotation}deg)`
+                          : undefined,
                     }}
                     className={`select-none ${
                       isSelected
@@ -1586,14 +1708,29 @@ export const SlideCanvas: React.FC = () => {
                       selectedElementIds.length === 1 &&
                       activeTool === 'select' &&
                       !isEditing && (
-                        <div
-                          data-overlay="resize-handle"
-                          onPointerDown={(e) => startDrag(e, el, 'resize')}
-                          onPointerMove={moveDrag}
-                          onPointerUp={endDrag}
-                          onPointerCancel={endDrag}
-                          className="absolute -right-2 -bottom-2 h-4 w-4 cursor-nwse-resize rounded-full border-2 border-white bg-blue-600 shadow"
-                        />
+                        <>
+                          {el.type === 'shape' && (
+                            <div
+                              data-overlay="rotate-handle"
+                              title="드래그하여 방향 회전 (Shift: 15° 스냅)"
+                              onPointerDown={(e) => startRotateDrag(e, el)}
+                              onPointerMove={moveRotateDrag}
+                              onPointerUp={endRotateDrag}
+                              onPointerCancel={endRotateDrag}
+                              className="absolute -top-7 left-1/2 flex h-5 w-5 -translate-x-1/2 cursor-grab items-center justify-center rounded-full border border-blue-600 bg-white text-blue-600 shadow active:cursor-grabbing"
+                            >
+                              <RotateCw className="h-3 w-3" />
+                            </div>
+                          )}
+                          <div
+                            data-overlay="resize-handle"
+                            onPointerDown={(e) => startDrag(e, el, 'resize')}
+                            onPointerMove={moveDrag}
+                            onPointerUp={endDrag}
+                            onPointerCancel={endDrag}
+                            className="absolute -right-2 -bottom-2 h-4 w-4 cursor-nwse-resize rounded-full border-2 border-white bg-blue-600 shadow"
+                          />
+                        </>
                       )}
                   </div>
                 );
