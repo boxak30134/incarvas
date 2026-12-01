@@ -14,6 +14,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Pen,
+  Play,
   Redo2,
   Square,
   Table,
@@ -32,6 +33,7 @@ interface TopToolbarProps {
   onToggleAiPanel: () => void;
   onOpenSettings: (tab?: 'ai' | 'drive') => void;
   onOpenImport: () => void;
+  onStartSlideshow: () => void;
 }
 
 export const TopToolbar: React.FC<TopToolbarProps> = ({
@@ -39,6 +41,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   onToggleAiPanel,
   onOpenSettings,
   onOpenImport,
+  onStartSlideshow,
 }) => {
   const deck = useDeckStore((s) => s.deck);
   const activeTool = useDeckStore((s) => s.activeTool);
@@ -474,8 +477,18 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         </button>
       </div>
 
-      {/* 우측: Google Drive + 내보내기 + AI 패널 토글 */}
+      {/* 우측: 슬라이드쇼 + Google Drive + 내보내기 + AI 패널 토글 */}
       <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onStartSlideshow}
+          title="슬라이드쇼 시작 (현재 슬라이드: Shift+F5 / 처음부터: F5)"
+          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 active:scale-95"
+        >
+          <Play className="h-3.5 w-3.5 fill-current" />
+          <span className="hidden sm:inline">슬라이드쇼</span>
+        </button>
+
         <button
           type="button"
           onClick={() => onOpenSettings('drive')}
