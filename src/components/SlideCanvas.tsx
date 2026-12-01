@@ -1480,7 +1480,7 @@ export const SlideCanvas: React.FC = () => {
                         let accX = 0;
                         let accY = 0;
                         return (
-                          <div className="relative h-full w-full">
+                          <div className="relative h-full w-full overflow-hidden">
                             <table
                               className="h-full w-full border-collapse table-fixed"
                               style={{ fontSize: el.fontSize }}
