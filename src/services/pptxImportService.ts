@@ -4,7 +4,9 @@ import type {
   ShapeKind,
   Slide,
   SlideElement,
+  TableCellStyle,
   TextAlign,
+  TextRun,
 } from '../types/slide';
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types/slide';
 
@@ -136,10 +138,12 @@ function mapPresetGeometry(prst: string | null): ShapeKind {
 
 interface TextExtraction {
   text: string;
+  textRuns?: TextRun[];
   fontSize: number;
   color: string;
   bold: boolean;
   italic: boolean;
+  underline: boolean;
   align: TextAlign;
 }
 
@@ -151,20 +155,24 @@ function extractTextBody(txBody: Element | undefined, scaleY: number): TextExtra
       color: '#0f172a',
       bold: false,
       italic: false,
+      underline: false,
       align: 'left',
     };
   }
 
   const paragraphs = elementsByLocalName(txBody, 'p');
   const lines: string[] = [];
+  const collectedRuns: TextRun[] = [];
   let fontSize = 18;
   let color = '#0f172a';
   let bold = false;
   let italic = false;
+  let underline = false;
   let align: TextAlign = 'left';
   let capturedStyle = false;
 
-  for (const p of paragraphs) {
+  for (let pIdx = 0; pIdx < paragraphs.length; pIdx += 1) {
+    const p = paragraphs[pIdx];
     const pPr = firstChildByLocalName(p, 'pPr');
     const algn = pPr?.getAttribute('algn');
     if (!capturedStyle && algn) {
@@ -177,25 +185,55 @@ function extractTextBody(txBody: Element | undefined, scaleY: number): TextExtra
     let pText = '';
     for (const r of runs) {
       const rPr = firstChildByLocalName(r, 'rPr');
-      if (!capturedStyle && rPr) {
+      let rSize = fontSize;
+      let rBold = false;
+      let rItalic = false;
+      let rUnderline = false;
+      let rColor = color;
+
+      if (rPr) {
         const szAttr = rPr.getAttribute('sz');
         if (szAttr) {
           const pt = Number(szAttr) / 100;
           if (!Number.isNaN(pt) && pt > 0) {
-            fontSize = Math.round(
-              Math.min(64, Math.max(11, pt * (914400 / 72) * scaleY)),
+            rSize = Math.round(
+              Math.min(64, Math.max(8, pt * (914400 / 72) * scaleY)),
             );
           }
         }
-        if (rPr.getAttribute('b') === '1') bold = true;
-        if (rPr.getAttribute('i') === '1') italic = true;
-        const rColor = extractSolidColor(rPr);
-        if (rColor) color = rColor;
-        capturedStyle = true;
+        rBold = rPr.getAttribute('b') === '1';
+        rItalic = rPr.getAttribute('i') === '1';
+        const uAttr = rPr.getAttribute('u');
+        rUnderline = Boolean(uAttr && uAttr !== 'none');
+        const extractedColor = extractSolidColor(rPr);
+        if (extractedColor) rColor = extractedColor;
+
+        if (!capturedStyle) {
+          fontSize = rSize;
+          bold = rBold;
+          italic = rItalic;
+          underline = rUnderline;
+          color = rColor;
+          capturedStyle = true;
+        }
       }
+
       const tNodes = elementsByLocalName(r, 't');
+      let rText = '';
       for (const t of tNodes) {
-        pText += t.textContent ?? '';
+        rText += t.textContent ?? '';
+      }
+      if (rText) {
+        pText += rText;
+        collectedRuns.push({
+          text: rText,
+          fontSize: rSize,
+          fontFamily: 'Pretendard, sans-serif',
+          color: rColor,
+          bold: rBold,
+          italic: rItalic,
+          underline: rUnderline,
+        });
       }
     }
 
@@ -204,16 +242,35 @@ function extractTextBody(txBody: Element | undefined, scaleY: number): TextExtra
       for (const t of directTs) {
         pText += t.textContent ?? '';
       }
+      if (pText) {
+        collectedRuns.push({
+          text: pText,
+          fontSize,
+          fontFamily: 'Pretendard, sans-serif',
+          color,
+          bold,
+          italic,
+          underline,
+        });
+      }
+    }
+    if (pIdx < paragraphs.length - 1 && collectedRuns.length > 0) {
+      collectedRuns[collectedRuns.length - 1] = {
+        ...collectedRuns[collectedRuns.length - 1],
+        text: `${collectedRuns[collectedRuns.length - 1].text}\n`,
+      };
     }
     lines.push(pText);
   }
 
   return {
     text: lines.join('\n').trim(),
+    textRuns: collectedRuns.length > 1 ? collectedRuns : undefined,
     fontSize,
     color,
     bold,
     italic,
+    underline,
     align,
   };
 }
@@ -222,7 +279,7 @@ function readXfrmBounds(
   container: Element,
   scaleX: number,
   scaleY: number,
-): { x: number; y: number; w: number; h: number } | null {
+): { x: number; y: number; w: number; h: number; rotation?: number } | null {
   const xfrm = findDescendant(container, 'xfrm');
   if (!xfrm) return null;
   const off = firstChildByLocalName(xfrm, 'off');
@@ -233,6 +290,7 @@ function readXfrmBounds(
   const rawY = Number(off.getAttribute('y') ?? 0);
   const rawCx = Number(ext.getAttribute('cx') ?? 0);
   const rawCy = Number(ext.getAttribute('cy') ?? 0);
+  const rawRot = Number(xfrm.getAttribute('rot') ?? 0);
 
   if (
     Number.isNaN(rawX) ||
@@ -245,9 +303,13 @@ function readXfrmBounds(
 
   const x = Math.max(0, Math.min(SLIDE_WIDTH - 24, Math.round(rawX * scaleX)));
   const y = Math.max(0, Math.min(SLIDE_HEIGHT - 20, Math.round(rawY * scaleY)));
-  const w = Math.max(28, Math.min(SLIDE_WIDTH - x, Math.round(rawCx * scaleX)));
-  const h = Math.max(20, Math.min(SLIDE_HEIGHT - y, Math.round(rawCy * scaleY)));
-  return { x, y, w, h };
+  const w = Math.max(2, Math.min(SLIDE_WIDTH - x, Math.round(rawCx * scaleX)));
+  const h = Math.max(1, Math.min(SLIDE_HEIGHT - y, Math.round(rawCy * scaleY)));
+  const rotation =
+    !Number.isNaN(rawRot) && rawRot !== 0
+      ? ((Math.round(rawRot / 60000) % 360) + 360) % 360
+      : undefined;
+  return { x, y, w, h, ...(rotation ? { rotation } : {}) };
 }
 
 async function parseRelationships(
@@ -329,6 +391,28 @@ export async function parsePptxArrayBuffer(
     throw new Error('슬라이드를 찾을 수 없는 빈 PPTX 파일입니다.');
   }
 
+  const sidecarEntry = zip.file('ppt/incarvas-deck.json');
+  if (sidecarEntry) {
+    try {
+      const sidecarDeck = JSON.parse(
+        await sidecarEntry.async('string'),
+      ) as DeckDocument;
+      if (
+        sidecarDeck &&
+        Array.isArray(sidecarDeck.slides) &&
+        sidecarDeck.slides.length === orderedSlidePaths.length
+      ) {
+        return {
+          ...sidecarDeck,
+          id: 'incarvas-active-deck',
+          updatedAt: Date.now(),
+        };
+      }
+    } catch {
+      // Fallback to standard OOXML parser if sidecar JSON is invalid
+    }
+  }
+
   const slides: Slide[] = [];
 
   for (let sIdx = 0; sIdx < orderedSlidePaths.length; sIdx += 1) {
@@ -380,10 +464,12 @@ export async function parsePptxArrayBuffer(
         const fill = extractSolidColor(spPr);
         const ln = firstChildByLocalName(spPr, 'ln');
         const stroke = extractSolidColor(ln);
-        const rawLnW = Number(ln?.getAttribute('w') ?? 0);
-        const strokeWidth = stroke
-          ? Math.max(1, Math.min(8, Math.round((rawLnW / 12700) || 1)))
-          : 0;
+        const rawLnW = ln?.getAttribute('w');
+        const hasZeroLn = rawLnW === '0' || Boolean(ln && firstChildByLocalName(ln, 'noFill'));
+        const strokeWidth =
+          stroke && !hasZeroLn
+            ? Math.max(1, Math.min(8, Math.round((Number(rawLnW ?? 0) / 12700) || 1)))
+            : 0;
 
         const prstGeom = firstChildByLocalName(spPr, 'prstGeom');
         const prst = prstGeom?.getAttribute('prst') ?? 'rect';
@@ -395,17 +481,46 @@ export async function parsePptxArrayBuffer(
         const zIndex = elCounter;
 
         if ((isTextBox || (!fill && !stroke)) && extracted.text) {
+          const prevEl = elements[elements.length - 1];
+          if (
+            isTextBox &&
+            prevEl &&
+            prevEl.type === 'shape' &&
+            !prevEl.text &&
+            Math.abs(prevEl.x - bounds.x) <= 2 &&
+            Math.abs(prevEl.y - bounds.y) <= 2 &&
+            Math.abs(prevEl.w - bounds.w) <= 2 &&
+            Math.abs(prevEl.h - bounds.h) <= 2
+          ) {
+            elements[elements.length - 1] = {
+              ...prevEl,
+              text: extracted.text,
+              textRuns: extracted.textRuns,
+              textColor: extracted.color,
+              fontSize: extracted.fontSize,
+              bold: extracted.bold,
+              italic: extracted.italic,
+              underline: extracted.underline,
+            };
+            return;
+          }
+
           elements.push({
             id: makeImportId('txt', sIdx * 100 + elCounter),
             type: 'text',
-            ...bounds,
+            x: bounds.x,
+            y: bounds.y,
+            w: bounds.w,
+            h: bounds.h,
             zIndex,
             text: extracted.text,
+            textRuns: extracted.textRuns,
             fontSize: extracted.fontSize,
             fontFamily: 'Pretendard, sans-serif',
             color: extracted.color,
             bold: extracted.bold,
             italic: extracted.italic,
+            underline: extracted.underline,
             align: extracted.align,
             backgroundColor: fill,
             padding: 6,
@@ -418,14 +533,22 @@ export async function parsePptxArrayBuffer(
             id: makeImportId('shp', sIdx * 100 + elCounter),
             type: 'shape',
             shapeKind: mapPresetGeometry(prst),
-            ...bounds,
+            x: bounds.x,
+            y: bounds.y,
+            w: bounds.w,
+            h: bounds.h,
+            rotation: bounds.rotation,
             zIndex,
             fill: fill ?? (prst === 'line' ? 'transparent' : '#e2e8f0'),
             stroke: stroke ?? (prst === 'line' ? '#334155' : fill ?? '#64748b'),
             strokeWidth: prst === 'line' ? Math.max(2, strokeWidth) : strokeWidth,
             text: extracted.text || undefined,
+            textRuns: extracted.textRuns,
             textColor: extracted.color,
             fontSize: extracted.fontSize,
+            bold: extracted.bold,
+            italic: extracted.italic,
+            underline: extracted.underline,
           });
         }
         return;
@@ -473,38 +596,86 @@ export async function parsePptxArrayBuffer(
         const tbl = findDescendant(node, 'tbl');
         if (!bounds || !tbl) return;
 
-        const trNodes = elementsByLocalName(tbl, 'tr');
-        const rows: string[][] = [];
-        let headerBg = '#1e3a8a';
+        const gridCols = elementsByLocalName(tbl, 'gridCol')
+          .map((gc) => Number(gc.getAttribute('w') ?? 0))
+          .filter((w) => !Number.isNaN(w) && w > 0);
+        const colSum = gridCols.reduce((acc, v) => acc + v, 0);
+        const colWidths =
+          gridCols.length > 0 && colSum > 0
+            ? gridCols.map((w) => w / colSum)
+            : undefined;
 
-        trNodes.slice(0, 10).forEach((tr, rIdx) => {
+        const trNodes = elementsByLocalName(tbl, 'tr');
+        const rawRowHeights: number[] = [];
+        const rows: string[][] = [];
+        const cellStyles: Record<string, TableCellStyle> = {};
+        let headerBg = '#1e3a8a';
+        let bodyBg = '#ffffff';
+        let bodyTextColor = '#0f172a';
+        let detectedFontSize = 14;
+        let capturedBodyStyle = false;
+
+        trNodes.slice(0, 12).forEach((tr, rIdx) => {
+          const trH = Number(tr.getAttribute('h') ?? 0);
+          rawRowHeights.push(!Number.isNaN(trH) && trH > 0 ? trH : 1);
+
           const tcNodes = elementsByLocalName(tr, 'tc');
           const rowCells: string[] = [];
-          tcNodes.slice(0, 8).forEach((tc, cIdx) => {
-            if (rIdx === 0 && cIdx === 0) {
-              const tcPr = firstChildByLocalName(tc, 'tcPr');
-              const hBg = extractSolidColor(tcPr);
-              if (hBg) headerBg = hBg;
-            }
+          tcNodes.slice(0, 12).forEach((tc, cIdx) => {
+            const tcPr = firstChildByLocalName(tc, 'tcPr');
+            const cellBg = extractSolidColor(tcPr);
+            if (rIdx === 0 && cIdx === 0 && cellBg) headerBg = cellBg;
+            if (rIdx > 0 && !capturedBodyStyle && cellBg) bodyBg = cellBg;
+
             const txBody = firstChildByLocalName(tc, 'txBody');
-            rowCells.push(extractTextBody(txBody, scaleY).text);
+            const extractedCell = extractTextBody(txBody, scaleY);
+            rowCells.push(extractedCell.text);
+
+            if (rIdx > 0 && !capturedBodyStyle && extractedCell.text) {
+              detectedFontSize = extractedCell.fontSize;
+              bodyTextColor = extractedCell.color;
+              capturedBodyStyle = true;
+            }
+
+            cellStyles[`${rIdx}:${cIdx}`] = {
+              ...(cellBg ? { bg: cellBg } : {}),
+              color: extractedCell.color,
+              fontSize: extractedCell.fontSize,
+              bold: extractedCell.bold,
+              italic: extractedCell.italic,
+              underline: extractedCell.underline,
+              align: extractedCell.align,
+            };
           });
           if (rowCells.length > 0) rows.push(rowCells);
         });
+
+        const rowSum = rawRowHeights.reduce((acc, v) => acc + v, 0);
+        const rowHeights =
+          rawRowHeights.length === rows.length && rowSum > 0
+            ? rawRowHeights.map((h) => h / rowSum)
+            : undefined;
 
         if (rows.length > 0) {
           elCounter += 1;
           elements.push({
             id: makeImportId('tbl', sIdx * 100 + elCounter),
             type: 'table',
-            ...bounds,
+            x: bounds.x,
+            y: bounds.y,
+            w: bounds.w,
+            h: bounds.h,
             zIndex: elCounter,
             rows,
+            colWidths,
+            rowHeights,
+            cellStyles:
+              Object.keys(cellStyles).length > 0 ? cellStyles : undefined,
             headerBg: normalizeHex(headerBg, '#1e3a8a'),
-            cellBg: '#ffffff',
+            cellBg: normalizeHex(bodyBg, '#ffffff'),
             borderColor: '#cbd5e1',
-            textColor: '#0f172a',
-            fontSize: 14,
+            textColor: normalizeHex(bodyTextColor, '#0f172a'),
+            fontSize: detectedFontSize,
           });
         }
       }

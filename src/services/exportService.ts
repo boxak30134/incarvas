@@ -1,4 +1,5 @@
 import PptxGenJS from 'pptxgenjs';
+import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
 import type { DeckDocument, ShapeKind } from '../types/slide';
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types/slide';
@@ -94,10 +95,13 @@ export async function exportDeckToPptx(
           h,
           rotate: el.rotation ?? 0,
           fill: { color: stripHash(el.fill, 'DBEAFE') },
-          line: {
-            color: stripHash(el.stroke, '2563EB'),
-            width: el.strokeWidth,
-          },
+          line:
+            el.strokeWidth > 0
+              ? {
+                  color: stripHash(el.stroke, '2563EB'),
+                  width: el.strokeWidth,
+                }
+              : { width: 0 },
         });
         if (el.text?.trim()) {
           const content =
@@ -238,7 +242,41 @@ export async function exportDeckToPptx(
   }
 
   const safeTitle = (deck.title || 'presentation').replace(/[^\w가-힣\-_ ]/g, '');
-  await pres.writeFile({ fileName: `${safeTitle || 'presentation'}.pptx` });
+  const fileName = `${safeTitle || 'presentation'}.pptx`;
+  const rawBlob = (await pres.write({ outputType: 'blob' })) as Blob;
+  let finalBlob = rawBlob;
+
+  try {
+    const zip = await JSZip.loadAsync(rawBlob);
+    zip.file('ppt/incarvas-deck.json', JSON.stringify(deck));
+    const ctEntry = zip.file('[Content_Types].xml');
+    if (ctEntry) {
+      const ctXml = await ctEntry.async('string');
+      if (!ctXml.includes('/ppt/incarvas-deck.json')) {
+        const updatedCt = ctXml.replace(
+          '</Types>',
+          '<Override PartName="/ppt/incarvas-deck.json" ContentType="application/json"/></Types>',
+        );
+        zip.file('[Content_Types].xml', updatedCt);
+      }
+    }
+    finalBlob = await zip.generateAsync({
+      type: 'blob',
+      mimeType:
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    });
+  } catch {
+    finalBlob = rawBlob;
+  }
+
+  const url = URL.createObjectURL(finalBlob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export async function exportDeckToPdf(
