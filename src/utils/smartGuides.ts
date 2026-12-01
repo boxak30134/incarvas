@@ -32,6 +32,8 @@ export interface SmartSnapResult {
 }
 
 const SNAP_THRESHOLD = 6;
+const MIN_RESIZE_W = 12;
+const MIN_RESIZE_H = 12;
 
 interface AxisTarget {
   value: number;
@@ -408,8 +410,14 @@ export function computeSmartResizeSnap(
   rawDy: number,
   disableSnap = false,
 ): { w: number; h: number; guides: AlignmentGuide[] } {
-  const clampedW = Math.max(48, Math.min(SLIDE_WIDTH - origBox.x, origBox.w + rawDx));
-  const clampedH = Math.max(32, Math.min(SLIDE_HEIGHT - origBox.y, origBox.h + rawDy));
+  const clampedW = Math.max(
+    MIN_RESIZE_W,
+    Math.min(SLIDE_WIDTH - origBox.x, origBox.w + rawDx),
+  );
+  const clampedH = Math.max(
+    MIN_RESIZE_H,
+    Math.min(SLIDE_HEIGHT - origBox.y, origBox.h + rawDy),
+  );
 
   if (disableSnap) {
     return { w: clampedW, h: clampedH, guides: [] };
@@ -457,10 +465,16 @@ export function computeSmartResizeSnap(
   );
 
   const w = rightMatch
-    ? Math.max(48, Math.min(SLIDE_WIDTH - origBox.x, rightMatch.matchedValue - origBox.x))
+    ? Math.max(
+        MIN_RESIZE_W,
+        Math.min(SLIDE_WIDTH - origBox.x, rightMatch.matchedValue - origBox.x),
+      )
     : clampedW;
   const h = bottomMatch
-    ? Math.max(32, Math.min(SLIDE_HEIGHT - origBox.y, bottomMatch.matchedValue - origBox.y))
+    ? Math.max(
+        MIN_RESIZE_H,
+        Math.min(SLIDE_HEIGHT - origBox.y, bottomMatch.matchedValue - origBox.y),
+      )
     : clampedH;
 
   const guides: AlignmentGuide[] = [];
