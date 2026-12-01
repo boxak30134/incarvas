@@ -83,8 +83,8 @@ export async function exportDeckToPptx(
       const x = toInchX(el.x);
       const y = toInchY(el.y);
       const isLine = el.type === 'shape' && el.shapeKind === 'line';
-      const w = isLine ? toInchX(el.w) : Math.max(0.2, toInchX(el.w));
-      const h = isLine ? toInchY(el.h) : Math.max(0.15, toInchY(el.h));
+      const w = isLine ? toInchX(el.w) : Math.max(0.08, toInchX(el.w));
+      const h = isLine ? toInchY(el.h) : Math.max(0.08, toInchY(el.h));
 
       if (el.type === 'shape') {
         pptSlide.addShape(mapShapeKind(el.shapeKind, pres), {
