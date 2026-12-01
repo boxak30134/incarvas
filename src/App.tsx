@@ -4,6 +4,7 @@ import { ImportProjectModal } from './components/ImportProjectModal';
 import { SettingsModal } from './components/SettingsModal';
 import { SlideCanvas } from './components/SlideCanvas';
 import { SlideList } from './components/SlideList';
+import { SlideshowModal } from './components/SlideshowModal';
 import { TopToolbar } from './components/TopToolbar';
 import { useDeckStore } from './store/useDeckStore';
 
@@ -21,6 +22,18 @@ export const App: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'ai' | 'drive'>('ai');
   const [importOpen, setImportOpen] = useState(false);
+  const [slideshowOpen, setSlideshowOpen] = useState(false);
+  const [slideshowStartIdx, setSlideshowStartIdx] = useState(0);
+
+  const startSlideshowFromCurrent = () => {
+    const { deck, activeSlideId } = useDeckStore.getState();
+    const idx = Math.max(
+      0,
+      deck.slides.findIndex((s) => s.id === activeSlideId),
+    );
+    setSlideshowStartIdx(idx);
+    setSlideshowOpen(true);
+  };
 
   useEffect(() => {
     void hydrate();
@@ -62,6 +75,14 @@ export const App: React.FC = () => {
           e.preventDefault();
           duplicateSelectedElements();
         }
+      } else if (e.key === 'F5' && !slideshowOpen) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          startSlideshowFromCurrent();
+        } else {
+          setSlideshowStartIdx(0);
+          setSlideshowOpen(true);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -72,6 +93,7 @@ export const App: React.FC = () => {
     copySelectedElements,
     pasteClipboardElements,
     duplicateSelectedElements,
+    slideshowOpen,
   ]);
 
   const openSettings = (tab: 'ai' | 'drive' = 'ai') => {
@@ -86,6 +108,7 @@ export const App: React.FC = () => {
         onToggleAiPanel={() => setShowAiPanel((prev) => !prev)}
         onOpenSettings={openSettings}
         onOpenImport={() => setImportOpen(true)}
+        onStartSlideshow={startSlideshowFromCurrent}
       />
 
       <main className="flex min-h-0 flex-1 overflow-hidden">
@@ -102,6 +125,11 @@ export const App: React.FC = () => {
       <ImportProjectModal
         isOpen={importOpen}
         onClose={() => setImportOpen(false)}
+      />
+      <SlideshowModal
+        isOpen={slideshowOpen}
+        startIndex={slideshowStartIdx}
+        onClose={() => setSlideshowOpen(false)}
       />
     </div>
   );
